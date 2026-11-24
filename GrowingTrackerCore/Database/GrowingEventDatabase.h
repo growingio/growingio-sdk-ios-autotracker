@@ -30,6 +30,8 @@
 
 - (BOOL)flush;
 
+- (BOOL)confirmPendingEventsWithDeviceId:(NSString *)deviceId;
+
 - (BOOL)clearAllItems;
 
 - (void)setEvent:(id<GrowingEventPersistenceProtocol>)event forKey:(NSString *)key;

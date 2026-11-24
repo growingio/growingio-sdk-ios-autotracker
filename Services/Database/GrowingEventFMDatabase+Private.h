@@ -21,11 +21,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class GrowingFMResultSet;
+
 @interface GrowingEventFMDatabase (Private)
 
 + (instancetype)databaseWithPath:(NSString *)path persistenceClass:(Class)cls error:(NSError **)error;
 - (BOOL)initDB:(NSString *)sqlInit createIndex:(NSString *)sqlCreateIndex;
-- (void)enumerateTableUsingBlock:(void (^)(GrowingFMResultSet *set, BOOL *stop))block;
+- (nullable id)eventDataFromResultSet:(GrowingFMResultSet *)set;
 
 @end
 
