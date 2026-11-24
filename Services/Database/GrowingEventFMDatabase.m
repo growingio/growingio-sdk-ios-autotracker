@@ -186,20 +186,17 @@ static id dataByReplacingDeviceId(id<GrowingEventPersistenceProtocol> event, NSS
     }
 
     __block BOOL result = NO;
-    [self performDatabaseBlock:^(GrowingFMDatabase *db, NSError *error) {
+    [self performTransactionBlock:^(GrowingFMDatabase *db, BOOL *rollback, NSError *error) {
         if (error) {
             self.databaseError = error;
             return;
         }
-        result = [self performWriteTransactionInDatabase:db
-                                                   block:^BOOL {
-                                                       for (id<GrowingEventPersistenceProtocol> event in events) {
-                                                           if (![self insertEvent:event inDatabase:db]) {
-                                                               return NO;
-                                                           }
-                                                       }
-                                                       return YES;
-                                                   }];
+        for (id<GrowingEventPersistenceProtocol> event in events) {
+            result = [self insertEvent:event inDatabase:db];
+            if (!result) {
+                break;
+            }
+        }
     }];
 
     return result;
@@ -248,24 +245,36 @@ static id dataByReplacingDeviceId(id<GrowingEventPersistenceProtocol> event, NSS
 
         // 更新失败时仍保留本次 ID，之后才入库的待确认事件直接使用它。
         self.identifiedDeviceId = deviceId;
-        self.pendingEventsConfirmed = NO;
-        GrowingFMResultSet *schema = [db executeQuery:@"SELECT * FROM namedcachetable LIMIT 0"];
-        if (!schema) {
-            self.databaseError = [self readErrorInDatabase:db];
-            return;
-        }
-        self.forceLoginPendingColumnReady = [schema columnIndexForName:@"forceLoginPending"] >= 0;
-        [schema close];
-
-        confirmed = !self.forceLoginPendingColumnReady ||
-                    [self performWriteTransactionInDatabase:db
-                                                      block:^BOOL {
-                                                          return [self updatePendingDeviceIdsInDatabase:db
-                                                                                               deviceId:deviceId];
-                                                      }];
+        confirmed = [self persistPendingDeviceId:deviceId inDatabase:db];
         self.pendingEventsConfirmed = confirmed;
     }];
     return confirmed;
+}
+
+- (BOOL)persistPendingDeviceId:(NSString *)deviceId inDatabase:(GrowingFMDatabase *)db {
+    GrowingFMResultSet *schema = [db executeQuery:@"SELECT * FROM namedcachetable LIMIT 0"];
+    if (!schema) {
+        self.databaseError = [self readErrorInDatabase:db];
+        return NO;
+    }
+    self.forceLoginPendingColumnReady = [schema columnIndexForName:@"forceLoginPending"] >= 0;
+    [schema close];
+    if (!self.forceLoginPendingColumnReady) {
+        return YES;
+    }
+
+    if (![db beginTransaction]) {
+        self.databaseError = [self writeErrorInDatabase:db];
+        return NO;
+    }
+    if ([self updatePendingDeviceIdsInDatabase:db deviceId:deviceId]) {
+        if ([db commit]) {
+            return YES;
+        }
+        self.databaseError = [self writeErrorInDatabase:db];
+    }
+    [db rollback];
+    return NO;
 }
 
 - (BOOL)updatePendingDeviceIdsInDatabase:(GrowingFMDatabase *)db deviceId:(NSString *)deviceId {
@@ -550,21 +559,6 @@ static BOOL isExecuteVacuum(NSString *name) {
 }
 
 #pragma mark - Perform Block
-
-- (BOOL)performWriteTransactionInDatabase:(GrowingFMDatabase *)db block:(BOOL (^)(void))block {
-    if (![db beginTransaction]) {
-        self.databaseError = [self writeErrorInDatabase:db];
-        return NO;
-    }
-    if (block()) {
-        if ([db commit]) {
-            return YES;
-        }
-        self.databaseError = [self writeErrorInDatabase:db];
-    }
-    [db rollback];
-    return NO;
-}
 
 - (void)performDatabaseBlock:(void (^)(GrowingFMDatabase *db, NSError *error))block {
     [self.db inDatabase:^(GrowingFMDatabase *db) {
