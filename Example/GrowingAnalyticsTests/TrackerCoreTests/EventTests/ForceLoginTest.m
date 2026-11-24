@@ -37,7 +37,8 @@
 #import "Services/Protobuf/Proto/GrowingEvent.pbobjc.h"
 
 @interface GrowingEventManager (ForceLoginTest)
-- (void)writeToDatabaseWithEvent:(GrowingBaseEvent *)event;
+- (void)writeToDatabaseWithEvent:(GrowingBaseEvent *)event forceLoginPending:(BOOL)forceLoginPending;
+- (void)sendEventsInstantWithChannel:(GrowingEventChannel *)channel;
 @end
 
 @interface ForceLoginNetworkStub : NSObject <GrowingEventNetworkService>
@@ -157,7 +158,7 @@
     // 未解锁时事件使用自动生成的设备 ID
     XCTAssertEqualObjects([self builtDeviceId], generatedId);
 
-    // 与 Web SDK 一致：不去除首尾空白，解锁后立即可上传
+    // 与 Web SDK 一致：不去除首尾空白
     XCTAssertTrue([GrowingForceLogin identify:@"  visitor-001  "]);
     XCTAssertTrue([GrowingForceLogin canSend]);
     XCTAssertFalse([GrowingForceLogin isPending]);
@@ -215,7 +216,7 @@
     XCTAssertFalse(channel.isUploading);
 }
 
-- (void)testPendingEventsArePersistedAndReplacedOnUploadForJSONAndProtobuf {
+- (void)testConfirmedDeviceIdPersistsAcrossUploadFailureAndRestartForJSONAndProtobuf {
     for (NSNumber *useProtobuf in @[@NO, @YES]) {
         BOOL isProtobuf = useProtobuf.boolValue;
         NSString *visitorId = isProtobuf ? @"visitor-protobuf" : @"visitor-json";
@@ -233,28 +234,34 @@
             }
                       waitUntilDone:YES];
 
-        // 老版本或此前启动已确认身份的事件，不带待替换标志
-        GrowingEventDatabase *db = [self databaseWithCachedEventIsProtobuf:isProtobuf];
+        NSString *path = [self newDatabasePath];
+        GrowingEventDatabase *db = [GrowingEventDatabase databaseWithPath:path isProtobuf:isProtobuf];
+        db.autoFlushCount = NSUIntegerMax;
+        GrowingBaseEvent *cachedEvent = [self eventWithName:@"cached" deviceId:@"previous-visitor"];
+        [db setEvent:[db persistenceEventWithEvent:cachedEvent uuid:@"cached"] forKey:@"cached"];
+        XCTAssertTrue([db flush]);
+
         GrowingBaseEvent *pendingEvent = [self eventWithName:@"pending" deviceId:@"generated-device"];
         GrowingEventChannel *channel = [GrowingEventChannel eventChannelWithName:@"Track"
                                                                       eventTypes:@[pendingEvent.eventType]
-                                                                 isRealtimeEvent:YES];
+                                                                 isRealtimeEvent:NO];
         channel.persistenceType = isProtobuf ? GrowingEventPersistenceTypeProtobuf : GrowingEventPersistenceTypeJSON;
         channel.db = db;
         GrowingEventManager *manager = GrowingEventManager.sharedInstance;
+        NSString *dbSlot = isProtobuf ? @"timingEventDB_PB" : @"timingEventDB";
+        GrowingEventDatabase *savedDB = [manager valueForKey:dbSlot];
         NSArray *savedChannels = [manager valueForKey:@"allEventChannels"];
         NSDictionary *savedChannelMap = [manager valueForKey:@"currentEventChannelMap"];
-        [manager setValue:@[channel] forKey:@"allEventChannels"];
-        [manager setValue:@{pendingEvent.eventType: channel} forKey:@"currentEventChannelMap"];
 
-        // identify 前：事件照常入库并带待替换标志，但不上传
         [GrowingDispatchManager
             dispatchInGrowingThread:^{
-                [manager writeToDatabaseWithEvent:pendingEvent];
+                [manager setValue:db forKey:dbSlot];
+                [manager setValue:@[channel] forKey:@"allEventChannels"];
+                [manager setValue:@{pendingEvent.eventType: channel} forKey:@"currentEventChannelMap"];
+                [manager writeToDatabaseWithEvent:pendingEvent forceLoginPending:YES];
+                [manager sendAllChannelEvents];
             }
                       waitUntilDone:YES];
-        [manager sendAllChannelEvents];
-        [self waitForEventThread];
         XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 0);
         XCTAssertEqual(db.countOfEvents, 2);
         NSDictionary *stored = @{@"cached": @"previous-visitor", @"pending": @"generated-device"};
@@ -262,40 +269,140 @@
         XCTAssertEqualObjects([self pendingFlagsInDatabase:db], (@{@"cached": @NO, @"pending": @YES}));
 
         GrowingTracker *tracker = [[GrowingTracker alloc] initWithTarget:[GrowingRealTracker new]];
-        [tracker identify:visitorId];
-        [self waitForEventThread];
+        [GrowingDispatchManager
+            dispatchInGrowingThread:^{
+                GrowingBaseEvent *bufferedEvent = [self eventWithName:@"buffered" deviceId:@"generated-device"];
+                [manager writeToDatabaseWithEvent:bufferedEvent forceLoginPending:YES];
+                [tracker identify:visitorId];
+            }
+                      waitUntilDone:YES];
         [self completePendingUploads];
 
-        // 只替换带待替换标志的事件；数据库原文不变
-        NSDictionary *expected = @{@"cached": @"previous-visitor", @"pending": visitorId};
+        NSDictionary *expected = @{@"cached": @"previous-visitor", @"pending": visitorId, @"buffered": visitorId};
         XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 1);
         XCTAssertEqualObjects([self deviceIdsInRequest:ForceLoginNetworkStub.sharedInstance.requests.firstObject],
                               expected);
-        XCTAssertEqualObjects([self deviceIdsInDatabase:db], stored);
+        XCTAssertEqualObjects([self deviceIdsInDatabase:db], expected);
+        XCTAssertEqualObjects([self pendingFlagsInDatabase:db], (@{@"cached": @NO, @"pending": @NO, @"buffered": @NO}));
 
-        // 上传失败后重试，再次替换
-        ForceLoginNetworkStub.sharedInstance.shouldFail = NO;
+        // 本次启动重试仍使用已落盘的 ID。
         [manager sendAllChannelEvents];
         [self waitForEventThread];
         [self completePendingUploads];
         XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 2);
         XCTAssertEqualObjects([self deviceIdsInRequest:ForceLoginNetworkStub.sharedInstance.requests.lastObject],
                               expected);
-        XCTAssertEqual(db.countOfEvents, 0);
 
-        [manager setValue:savedChannels forKey:@"allEventChannels"];
-        [manager setValue:savedChannelMap forKey:@"currentEventChannelMap"];
+        // 重开数据库并以另一个 ID 解锁。只有本次新建的待确认事件使用新 ID。
+        GrowingEventDatabase *reopened = [GrowingEventDatabase databaseWithPath:path isProtobuf:isProtobuf];
+        reopened.autoFlushCount = NSUIntegerMax;
+        [GrowingDispatchManager
+            dispatchInGrowingThread:^{
+                [GrowingForceLogin setup];
+                channel.db = reopened;
+                [manager setValue:reopened forKey:dbSlot];
+                GrowingBaseEvent *nextEvent = [self eventWithName:@"next" deviceId:@"generated-device"];
+                [manager writeToDatabaseWithEvent:nextEvent forceLoginPending:YES];
+                [manager sendAllChannelEvents];
+            }
+                      waitUntilDone:YES];
+        XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 2);
+        ForceLoginNetworkStub.sharedInstance.shouldFail = NO;
+        [tracker identify:@"next-visitor"];
+        [self waitForEventThread];
+        [self completePendingUploads];
+        NSMutableDictionary *expectedAfterRestart = [expected mutableCopy];
+        expectedAfterRestart[@"next"] = @"next-visitor";
+        XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 3);
+        XCTAssertEqualObjects([self deviceIdsInRequest:ForceLoginNetworkStub.sharedInstance.requests.lastObject],
+                              expectedAfterRestart);
+        XCTAssertEqual(reopened.countOfEvents, 0);
+
+        [GrowingDispatchManager
+            dispatchInGrowingThread:^{
+                [manager setValue:savedDB forKey:dbSlot];
+                [manager setValue:savedChannels forKey:@"allEventChannels"];
+                [manager setValue:savedChannelMap forKey:@"currentEventChannelMap"];
+            }
+                      waitUntilDone:YES];
     }
 }
 
+- (void)testConfirmationFailureRollsBackAndBlocksUploadUntilRetry {
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
+    ForceLoginNetworkStub.sharedInstance.shouldFail = YES;
+    NSString *path = [self newDatabasePath];
+    GrowingEventDatabase *db = [GrowingEventDatabase databaseWithPath:path isProtobuf:NO];
+    db.autoFlushCount = NSUIntegerMax;
+    for (NSString *name in @[@"first", @"second"]) {
+        [self storePendingEventWithName:name inDatabase:db];
+    }
+    XCTAssertTrue([db flush]);
+
+    GrowingFMDatabase *sql = [GrowingFMDatabase databaseWithPath:path];
+    XCTAssertTrue([sql open]);
+    XCTAssertTrue([sql executeUpdate:@"CREATE TRIGGER fail_confirmation BEFORE UPDATE OF value ON namedcachetable "
+                                     @"WHEN old.key = 'second' BEGIN SELECT RAISE(ABORT, 'write failed'); END"]);
+
+    GrowingEventChannel *channel = [GrowingEventChannel eventChannelWithName:@"Track"
+                                                                  eventTypes:nil
+                                                             isRealtimeEvent:YES];
+    channel.db = db;
+    GrowingEventChannel *otherChannel = [GrowingEventChannel eventChannelWithName:@"Autotrack"
+                                                                      eventTypes:nil
+                                                                 isRealtimeEvent:NO];
+    otherChannel.db = [GrowingEventDatabase databaseWithPath:[self newDatabasePath] isProtobuf:NO];
+    [self storePendingEventWithName:@"other" inDatabase:otherChannel.db];
+    GrowingEventManager *manager = [GrowingEventManager new];
+    [manager setValue:@[otherChannel, channel] forKey:@"allEventChannels"];
+    [GrowingDispatchManager
+        dispatchInGrowingThread:^{
+            XCTAssertTrue([GrowingForceLogin identify:@"visitor-A"]);
+            [manager sendAllChannelEvents];
+        }
+                  waitUntilDone:YES];
+
+    XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 0);
+    XCTAssertEqualObjects([self deviceIdsInDatabase:otherChannel.db], (@{@"other": @"visitor-A"}));
+    XCTAssertEqualObjects([self deviceIdsInDatabase:db],
+                          (@{@"first": @"generated-device", @"second": @"generated-device"}));
+    XCTAssertEqualObjects([self pendingFlagsInDatabase:db], (@{@"first": @YES, @"second": @YES}));
+
+    [self storePendingEventWithName:@"lateSingle" inDatabase:db];
+    XCTAssertTrue([db flush]);
+    [self storePendingEventWithName:@"lateBatchOne" inDatabase:db];
+    [self storePendingEventWithName:@"lateBatchTwo" inDatabase:db];
+    XCTAssertTrue([db flush]);
+    NSDictionary *beforeRetry = [self deviceIdsInDatabase:db];
+    NSDictionary *flagsBeforeRetry = [self pendingFlagsInDatabase:db];
+    for (NSString *name in @[@"lateSingle", @"lateBatchOne", @"lateBatchTwo"]) {
+        XCTAssertEqualObjects(beforeRetry[name], @"visitor-A");
+        XCTAssertEqualObjects(flagsBeforeRetry[name], @NO);
+    }
+
+    XCTAssertTrue([sql executeUpdate:@"DROP TRIGGER fail_confirmation"]);
+    [sql close];
+    [GrowingDispatchManager
+        dispatchInGrowingThread:^{
+            XCTAssertFalse([GrowingForceLogin identify:@"visitor-B"]);
+            [manager sendEventsInstantWithChannel:channel];
+        }
+                  waitUntilDone:YES];
+    NSDictionary *expected = @{
+        @"first": @"visitor-A",
+        @"second": @"visitor-A",
+        @"lateSingle": @"visitor-A",
+        @"lateBatchOne": @"visitor-A",
+        @"lateBatchTwo": @"visitor-A"
+    };
+    XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 1);
+    XCTAssertEqualObjects([self deviceIdsInRequest:ForceLoginNetworkStub.sharedInstance.requests.lastObject], expected);
+    XCTAssertEqualObjects([self deviceIdsInDatabase:db], expected);
+    XCTAssertFalse([[self pendingFlagsInDatabase:db].allValues containsObject:@YES]);
+}
+
 - (void)testOldTableGetsForceLoginPendingColumn {
-    NSString *path = [NSTemporaryDirectory()
-        stringByAppendingPathComponent:[NSString stringWithFormat:@"force-login-migration-%@/events.sqlite",
-                                                                  NSUUID.UUID.UUIDString]];
-    XCTAssertTrue([[NSFileManager defaultManager] createDirectoryAtPath:path.stringByDeletingLastPathComponent
-                                            withIntermediateDirectories:YES
-                                                             attributes:nil
-                                                                  error:nil]);
+    NSString *path = [self newDatabasePath];
     // 老版本 SDK 创建的表：没有 forceLoginPending 列
     GrowingFMDatabase *oldDB = [GrowingFMDatabase databaseWithPath:path];
     XCTAssertTrue([oldDB open]);
@@ -370,25 +477,30 @@
         .build;
 }
 
-- (GrowingEventDatabase *)databaseWithCachedEventIsProtobuf:(BOOL)isProtobuf {
+- (NSString *)newDatabasePath {
     NSString *path = [NSTemporaryDirectory()
-        stringByAppendingPathComponent:[NSString stringWithFormat:@"force-login-upload-%@/events.sqlite",
-                                                                  NSUUID.UUID.UUIDString]];
+        stringByAppendingPathComponent:[NSString
+                                           stringWithFormat:@"force-login-%@/events.sqlite", NSUUID.UUID.UUIDString]];
     XCTAssertTrue([[NSFileManager defaultManager] createDirectoryAtPath:path.stringByDeletingLastPathComponent
                                             withIntermediateDirectories:YES
                                                              attributes:nil
                                                                   error:nil]);
-    GrowingEventDatabase *db = [GrowingEventDatabase databaseWithPath:path isProtobuf:isProtobuf];
-    db.autoFlushCount = NSUIntegerMax;
-    GrowingBaseEvent *event = [self eventWithName:@"cached" deviceId:@"previous-visitor"];
-    NSString *uuid = NSUUID.UUID.UUIDString;
-    [db setEvent:[db persistenceEventWithEvent:event uuid:uuid] forKey:uuid];
-    XCTAssertTrue([db flush]);
-    return db;
+    return path;
+}
+
+- (void)storePendingEventWithName:(NSString *)name inDatabase:(GrowingEventDatabase *)db {
+    GrowingBaseEvent *event = [self eventWithName:name deviceId:@"generated-device"];
+    id<GrowingEventPersistenceProtocol> persistence = [db persistenceEventWithEvent:event uuid:name];
+    persistence.forceLoginPending = YES;
+    [db setEvent:persistence forKey:name];
 }
 
 /// eventName -> deviceId
 - (NSDictionary<NSString *, NSString *> *)deviceIdsInRequest:(id<GrowingRequestProtocol>)request {
+    XCTAssertNotNil(request);
+    if (!request) {
+        return nil;
+    }
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
     if (GrowingConfigurationManager.sharedInstance.trackConfiguration.useProtobuf) {
         GrowingPBEventV3List *list = [GrowingPBEventV3List parseFromData:request.events error:nil];

@@ -74,6 +74,13 @@ static BOOL growingForceLoginIdentified = NO;
     return YES;
 }
 
++ (nullable NSString *)identifiedDeviceId {
+    GROWING_LOCK(growingForceLoginLock);
+    NSString *deviceId = growingForceLoginIdentified ? growingForceLoginDeviceId : nil;
+    GROWING_UNLOCK(growingForceLoginLock);
+    return deviceId;
+}
+
 + (BOOL)canSend {
     if (!GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin) {
         return YES;

@@ -23,9 +23,15 @@
 #import "GrowingULTimeUtil.h"
 #import "Services/Database/FMDB/GrowingFMDB.h"
 
+static const NSUInteger kPendingEventUpdateBatchSize = 100;
+
 @interface GrowingEventFMDatabase ()
 
 @property (nonatomic, copy, readonly) NSString *lastPathComponent;
+// 在数据库队列上使用，确认和插入不能交错。
+@property (nonatomic, assign) BOOL forceLoginPendingColumnReady;
+@property (nonatomic, copy, nullable) NSString *identifiedDeviceId;
+@property (nonatomic, assign) BOOL pendingEventsConfirmed;
 
 @end
 
@@ -118,34 +124,27 @@
 
     NSMutableArray<id<GrowingEventPersistenceProtocol>> *events = [[NSMutableArray alloc] init];
     __block NSUInteger eventsLength = 0;
-    [self enumerateKeysAndValuesUsingBlock:^(NSString *key,
-                                             id value,
-                                             NSString *type,
-                                             NSUInteger policy,
-                                             NSString *sdkVersion,
-                                             BOOL forceLoginPending,
-                                             BOOL **stop) {
-        if (mask & policy) {
-            id<GrowingEventPersistenceProtocol> event = [[self.class.persistenceClass alloc] initWithUUID:key
-                                                                                                eventType:type
-                                                                                                     data:value
-                                                                                                   policy:policy
-                                                                                               sdkVersion:sdkVersion];
-            if (forceLoginPending && [(NSObject *)event respondsToSelector:@selector(setForceLoginPending:)]) {
+    [self enumerateTableUsingBlock:^(GrowingFMResultSet *set, BOOL *stop) {
+        if (mask & [set intForColumn:@"policy"]) {
+            id<GrowingEventPersistenceProtocol> event = [self persistenceEventFromResultSet:set];
+            int pendingColumnIndex = [set columnIndexForName:@"forceLoginPending"];
+            if (pendingColumnIndex >= 0 && [set intForColumnIndex:pendingColumnIndex] == 1 &&
+                [(NSObject *)event respondsToSelector:@selector(setForceLoginPending:)]) {
                 event.forceLoginPending = YES;
             }
+            id value = event.data;
             if ([value isKindOfClass:[NSString class]]) {
                 eventsLength += [(NSString *)value dataUsingEncoding:NSUTF8StringEncoding].length;
             } else if ([value isKindOfClass:[NSData class]]) {
                 eventsLength += [(NSData *)value length];
             }
             if (eventsLength >= limitSize) {
-                **stop = YES;
+                *stop = YES;
             } else {
                 [events addObject:event];
 
                 if (events.count >= count) {
-                    **stop = YES;
+                    *stop = YES;
                 }
             }
         }
@@ -158,6 +157,13 @@ static BOOL isForceLoginPending(id<GrowingEventPersistenceProtocol> event) {
     return [(NSObject *)event respondsToSelector:@selector(forceLoginPending)] && event.forceLoginPending;
 }
 
+static id dataByReplacingDeviceId(id<GrowingEventPersistenceProtocol> event, NSString *deviceId) {
+    if (!event.data || ![(NSObject *)event respondsToSelector:@selector(persistenceByReplacingDeviceId:)]) {
+        return nil;
+    }
+    return [event persistenceByReplacingDeviceId:deviceId].data;
+}
+
 - (BOOL)insertEvent:(id<GrowingEventPersistenceProtocol>)event {
     __block BOOL result = NO;
     [self performDatabaseBlock:^(GrowingFMDatabase *db, NSError *error) {
@@ -165,58 +171,143 @@ static BOOL isForceLoginPending(id<GrowingEventPersistenceProtocol> event) {
             self.databaseError = error;
             return;
         }
-        result = [db executeUpdate:
-                         @"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy,forceLoginPending) "
-                         @"values(?,?,?,?,?,?,?)",
-                         event.eventUUID,
-                         event.data,
-                         @([GrowingULTimeUtil currentTimeMillis]),
-                         event.eventType,
-                         event.sdkVersion,
-                         @(event.policy),
-                         @(isForceLoginPending(event))];
-
-        if (!result) {
-            self.databaseError = [self writeErrorInDatabase:db];
-        }
+        result = [self insertEvent:event inDatabase:db];
     }];
 
     return result;
 }
 
 - (BOOL)insertEvents:(NSArray<id<GrowingEventPersistenceProtocol>> *)events {
-    if (!events || events.count == 0) {
+    if (events.count == 0) {
         return YES;
+    }
+    if (events.count == 1) {
+        return [self insertEvent:events.firstObject];
     }
 
     __block BOOL result = NO;
-    [self performTransactionBlock:^(GrowingFMDatabase *db, BOOL *rollback, NSError *error) {
+    [self performDatabaseBlock:^(GrowingFMDatabase *db, NSError *error) {
         if (error) {
             self.databaseError = error;
             return;
         }
-        for (int i = 0; i < events.count; i++) {
-            id<GrowingEventPersistenceProtocol> event = events[i];
-            result =
-                [db executeUpdate:
-                        @"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy,forceLoginPending) "
-                        @"values(?,?,?,?,?,?,?)",
-                        event.eventUUID,
-                        event.data,
-                        @([GrowingULTimeUtil currentTimeMillis]),
-                        event.eventType,
-                        event.sdkVersion,
-                        @(event.policy),
-                        @(isForceLoginPending(event))];
-
-            if (!result) {
-                self.databaseError = [self writeErrorInDatabase:db];
-                break;
-            }
-        }
+        result = [self performWriteTransactionInDatabase:db
+                                                   block:^BOOL {
+                                                       for (id<GrowingEventPersistenceProtocol> event in events) {
+                                                           if (![self insertEvent:event inDatabase:db]) {
+                                                               return NO;
+                                                           }
+                                                       }
+                                                       return YES;
+                                                   }];
     }];
 
     return result;
+}
+
+- (BOOL)insertEvent:(id<GrowingEventPersistenceProtocol>)event inDatabase:(GrowingFMDatabase *)db {
+    BOOL pending = isForceLoginPending(event);
+    id data = event.data;
+    if (pending && self.identifiedDeviceId) {
+        id confirmedData = dataByReplacingDeviceId(event, self.identifiedDeviceId);
+        if (confirmedData) {
+            data = confirmedData;
+            pending = NO;
+        }
+    }
+
+    // 旧表补列失败时仍可写入事件。
+    NSString *sql = pending && self.forceLoginPendingColumnReady
+                        ? @"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy,forceLoginPending) "
+                          @"values(?,?,?,?,?,?,1)"
+                        : @"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy) values(?,?,?,?,?,?)";
+    BOOL result = [db executeUpdate:sql,
+                                    event.eventUUID,
+                                    data,
+                                    @([GrowingULTimeUtil currentTimeMillis]),
+                                    event.eventType,
+                                    event.sdkVersion,
+                                    @(event.policy)];
+    if (!result) {
+        self.databaseError = [self writeErrorInDatabase:db];
+    }
+    return result;
+}
+
+- (BOOL)confirmPendingEventsWithDeviceId:(NSString *)deviceId {
+    __block BOOL confirmed = NO;
+    [self performDatabaseBlock:^(GrowingFMDatabase *db, NSError *error) {
+        if (error) {
+            self.databaseError = error;
+            return;
+        }
+        if (self.pendingEventsConfirmed && [self.identifiedDeviceId isEqualToString:deviceId]) {
+            confirmed = YES;
+            return;
+        }
+
+        // 更新失败时仍保留本次 ID，之后才入库的待确认事件直接使用它。
+        self.identifiedDeviceId = deviceId;
+        self.pendingEventsConfirmed = NO;
+        GrowingFMResultSet *schema = [db executeQuery:@"SELECT * FROM namedcachetable LIMIT 0"];
+        if (!schema) {
+            self.databaseError = [self readErrorInDatabase:db];
+            return;
+        }
+        self.forceLoginPendingColumnReady = [schema columnIndexForName:@"forceLoginPending"] >= 0;
+        [schema close];
+
+        confirmed = !self.forceLoginPendingColumnReady ||
+                    [self performWriteTransactionInDatabase:db
+                                                      block:^BOOL {
+                                                          return [self updatePendingDeviceIdsInDatabase:db
+                                                                                               deviceId:deviceId];
+                                                      }];
+        self.pendingEventsConfirmed = confirmed;
+    }];
+    return confirmed;
+}
+
+- (BOOL)updatePendingDeviceIdsInDatabase:(GrowingFMDatabase *)db deviceId:(NSString *)deviceId {
+    NSString *selectSQL = @"SELECT * FROM namedcachetable WHERE forceLoginPending = 1 AND id > ? ORDER BY id LIMIT ?";
+    NSString *updateSQL = @"UPDATE namedcachetable SET value = ?, forceLoginPending = 0 WHERE id = ?";
+    long long lastId = 0;
+    NSUInteger rowCount;
+    do {
+        @autoreleasepool {
+            rowCount = 0;
+            GrowingFMResultSet *set = [db executeQuery:selectSQL, @(lastId), @(kPendingEventUpdateBatchSize)];
+            if (!set) {
+                self.databaseError = [self readErrorInDatabase:db];
+                return NO;
+            }
+
+            NSMutableArray<NSArray *> *updates = [NSMutableArray array];
+            NSError *readError = nil;
+            while ([set nextWithError:&readError]) {
+                lastId = [set longLongIntForColumn:@"id"];
+                rowCount++;
+                id data = dataByReplacingDeviceId([self persistenceEventFromResultSet:set], deviceId);
+                if (data) {
+                    [updates addObject:@[data, @(lastId)]];
+                }
+            }
+            [set close];
+            if (readError) {
+                self.databaseError = readError;
+                return NO;
+            }
+
+            // 关闭结果集后再修改表。同一事务内同时落盘内容和标志。
+            for (NSArray *update in updates) {
+                if (![db executeUpdate:updateSQL withArgumentsInArray:update]) {
+                    self.databaseError = [self writeErrorInDatabase:db];
+                    return NO;
+                }
+            }
+        }
+    } while (rowCount == kPendingEventUpdateBatchSize);
+    return YES;
 }
 
 - (BOOL)deleteEvent:(NSString *)key {
@@ -343,7 +434,7 @@ static BOOL isForceLoginPending(id<GrowingEventPersistenceProtocol> event) {
             }
         }
 
-        // 强制登录待替换标志：默认 0；老版本 SDK 写入时不带该列按 0 处理，读取时忽略该列（降级后按设备 ID 上传）
+        // 老版本 SDK 读取时忽略待确认标志，写入的事件使用默认值 0。
         NSString *sqlCreateForceLoginPending =
             @"ALTER TABLE namedcachetable ADD forceLoginPending INTEGER DEFAULT 0 NOT NULL";
         if (![db columnExists:@"forceLoginPending" inTableWithName:@"namedcachetable"]) {
@@ -353,6 +444,7 @@ static BOOL isForceLoginPending(id<GrowingEventPersistenceProtocol> event) {
             }
         }
 
+        self.forceLoginPendingColumnReady = YES;
         result = YES;
     }];
 
@@ -417,17 +509,19 @@ static BOOL isExecuteVacuum(NSString *name) {
                                                     error:nil];
 }
 
-- (void)enumerateKeysAndValuesUsingBlock:(void (^)(NSString *key,
-                                                   id value,
-                                                   NSString *type,
-                                                   NSUInteger policy,
-                                                   NSString *sdkVersion,
-                                                   BOOL forceLoginPending,
-                                                   BOOL **stop))block {
+- (id)eventDataFromResultSet:(GrowingFMResultSet *)set {
     @throw [NSException
         exceptionWithName:NSInternalInconsistencyException
                    reason:[NSString stringWithFormat:@"You must override %@ in a subclass.", NSStringFromSelector(_cmd)]
                  userInfo:nil];
+}
+
+- (id<GrowingEventPersistenceProtocol>)persistenceEventFromResultSet:(GrowingFMResultSet *)set {
+    return [[self.class.persistenceClass alloc] initWithUUID:[set stringForColumn:@"key"]
+                                                   eventType:[set stringForColumn:@"type"]
+                                                        data:[self eventDataFromResultSet:set]
+                                                      policy:[set intForColumn:@"policy"]
+                                                  sdkVersion:[set stringForColumn:@"sdkVersion"]];
 }
 
 - (void)enumerateTableUsingBlock:(void (^)(GrowingFMResultSet *set, BOOL *stop))block {
@@ -456,6 +550,21 @@ static BOOL isExecuteVacuum(NSString *name) {
 }
 
 #pragma mark - Perform Block
+
+- (BOOL)performWriteTransactionInDatabase:(GrowingFMDatabase *)db block:(BOOL (^)(void))block {
+    if (![db beginTransaction]) {
+        self.databaseError = [self writeErrorInDatabase:db];
+        return NO;
+    }
+    if (block()) {
+        if ([db commit]) {
+            return YES;
+        }
+        self.databaseError = [self writeErrorInDatabase:db];
+    }
+    [db rollback];
+    return NO;
+}
 
 - (void)performDatabaseBlock:(void (^)(GrowingFMDatabase *db, NSError *error))block {
     [self.db inDatabase:^(GrowingFMDatabase *db) {

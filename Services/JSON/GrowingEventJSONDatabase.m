@@ -50,22 +50,8 @@ GrowingService(GrowingEventDatabaseService, GrowingEventJSONDatabase)
     return [self initDB:sqlInit createIndex:sqlCreateIndex];
 }
 
-- (void)enumerateKeysAndValuesUsingBlock:(void (^)(NSString *key,
-                                                   id value,
-                                                   NSString *type,
-                                                   NSUInteger policy,
-                                                   NSString *sdkVersion,
-                                                   BOOL forceLoginPending,
-                                                   BOOL **stop))block {
-    [self enumerateTableUsingBlock:^(GrowingFMResultSet *set, BOOL *s) {
-        NSString *key = [set stringForColumn:@"key"];
-        id value = [set stringForColumn:@"value"];
-        NSString *type = [set stringForColumn:@"type"];
-        NSUInteger policy = [set intForColumn:@"policy"];
-        NSString *sdkVersion = [set stringForColumn:@"sdkVersion"];
-        BOOL forceLoginPending = [set intForColumn:@"forceLoginPending"] == 1;
-        block(key, value, type, policy, sdkVersion, forceLoginPending, &s);
-    }];
+- (id)eventDataFromResultSet:(GrowingFMResultSet *)set {
+    return [set stringForColumn:@"value"];
 }
 
 @end

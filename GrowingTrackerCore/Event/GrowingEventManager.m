@@ -184,6 +184,8 @@ static GrowingEventManager *sharedInstance = nil;
             [[GrowingSession currentSession] generateVisit];
         }
 
+        // 与读取设备 ID 时的身份状态一致，后续拦截器可能调用 identify。
+        BOOL forceLoginPending = [GrowingForceLogin isPending];
         [builder readPropertyInTrackThread];
 
         for (NSObject<GrowingEventInterceptor> *obj in self.allInterceptor) {
@@ -200,7 +202,7 @@ static GrowingEventManager *sharedInstance = nil;
             }
         }
 
-        [self writeToDatabaseWithEvent:event];
+        [self writeToDatabaseWithEvent:event forceLoginPending:forceLoginPending];
 
         for (NSObject<GrowingEventInterceptor> *obj in self.allInterceptor) {
             if ([obj respondsToSelector:@selector(growingEventManagerEventDidWrite:)]) {
@@ -214,6 +216,9 @@ static GrowingEventManager *sharedInstance = nil;
 - (void)sendAllChannelEvents {
     [GrowingDispatchManager dispatchInGrowingThread:^{
         [self flushDB];
+        if (![self confirmPendingEventsForUpload]) {
+            return;
+        }
         for (GrowingEventChannel *channel in self.allEventChannels) {
             [self sendEventsOfChannel_unsafe:channel];
         }
@@ -223,8 +228,29 @@ static GrowingEventManager *sharedInstance = nil;
 - (void)sendEventsInstantWithChannel:(GrowingEventChannel *)channel {
     [GrowingDispatchManager dispatchInGrowingThread:^{
         [self flushDB];
-        [self sendEventsOfChannel_unsafe:channel];
+        if ([self confirmPendingEventsForUpload]) {
+            [self sendEventsOfChannel_unsafe:channel];
+        }
     }];
+}
+
+// 所有通道的待确认事件都落盘后再开始发送。数据库写入失败时由下次发送重试。
+- (BOOL)confirmPendingEventsForUpload {
+    NSString *deviceId = [GrowingForceLogin identifiedDeviceId];
+    if (!deviceId) {
+        return YES;
+    }
+    if (!deviceId.length) {
+        deviceId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString ?: @"";
+    }
+
+    BOOL confirmed = YES;
+    for (GrowingEventChannel *channel in self.allEventChannels) {
+        if (channel.db && ![channel.db confirmPendingEventsWithDeviceId:deviceId]) {
+            confirmed = NO;
+        }
+    }
+    return confirmed;
 }
 
 // 非安全 发送日志
@@ -382,7 +408,7 @@ static GrowingEventManager *sharedInstance = nil;
 
 #pragma mark Event Persist
 
-- (void)writeToDatabaseWithEvent:(GrowingBaseEvent *)event {
+- (void)writeToDatabaseWithEvent:(GrowingBaseEvent *)event forceLoginPending:(BOOL)forceLoginPending {
 #if defined(DEBUG) && DEBUG
     GIOLogDebug(@"save: event, type is %@\n%@",
                 event.eventType,
@@ -398,10 +424,7 @@ static GrowingEventManager *sharedInstance = nil;
     NSString *uuidString = [NSUUID UUID].UUIDString;
     id<GrowingEventPersistenceProtocol> waitForPersist = [eventChannel.db persistenceEventWithEvent:event
                                                                                                uuid:uuidString];
-    // 强制登录 identify 前构建的事件：deviceId 为自动生成的设备 ID，入库时带待替换标志，上传时再替换
-    // （与事件构建在同一 Growing 线程任务中，identify 也在 Growing 线程切换状态，两者一致）
-    if ([GrowingForceLogin isPending] &&
-        [(NSObject *)waitForPersist respondsToSelector:@selector(setForceLoginPending:)]) {
+    if (forceLoginPending && [(NSObject *)waitForPersist respondsToSelector:@selector(setForceLoginPending:)]) {
         waitForPersist.forceLoginPending = YES;
     }
     [eventChannel.db setEvent:waitForPersist forKey:uuidString];
@@ -418,7 +441,7 @@ static GrowingEventManager *sharedInstance = nil;
     }
 }
 
-/// 强制登录：把带待替换标志事件的副本替换为当前有效设备 ID，其他事件原样返回；数据库原文不变，上传失败重试时再次替换
+/// 仍带待确认标志的事件使用当前有效设备 ID 构造发送副本，例如关闭强制登录后补发的事件。
 - (NSArray<id<GrowingEventPersistenceProtocol>> *)eventsByReplacingForceLoginPendingDeviceId:
     (NSArray<id<GrowingEventPersistenceProtocol>> *)events {
     NSMutableArray<id<GrowingEventPersistenceProtocol>> *result = nil;
