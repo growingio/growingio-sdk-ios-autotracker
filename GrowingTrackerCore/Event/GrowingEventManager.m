@@ -215,8 +215,7 @@ static GrowingEventManager *sharedInstance = nil;
 
 - (void)sendAllChannelEvents {
     [GrowingDispatchManager dispatchInGrowingThread:^{
-        [self flushDB];
-        if (![self confirmPendingEventsForUpload]) {
+        if (![self prepareEventsForUpload]) {
             return;
         }
         for (GrowingEventChannel *channel in self.allEventChannels) {
@@ -227,15 +226,15 @@ static GrowingEventManager *sharedInstance = nil;
 
 - (void)sendEventsInstantWithChannel:(GrowingEventChannel *)channel {
     [GrowingDispatchManager dispatchInGrowingThread:^{
-        [self flushDB];
-        if ([self confirmPendingEventsForUpload]) {
+        if ([self prepareEventsForUpload]) {
             [self sendEventsOfChannel_unsafe:channel];
         }
     }];
 }
 
 // 所有通道的待确认事件都落盘后再开始发送。数据库写入失败时由下次发送重试。
-- (BOOL)confirmPendingEventsForUpload {
+- (BOOL)prepareEventsForUpload {
+    [self flushDB];
     NSString *deviceId = [GrowingForceLogin identifiedDeviceId];
     if (!deviceId) {
         return YES;
