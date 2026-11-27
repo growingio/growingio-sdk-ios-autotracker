@@ -68,7 +68,7 @@ FOUNDATION_EXPORT const int GrowingTrackerVersionCode;
 /// @param enabled 打开或者关闭
 - (void)setDataCollectionEnabled:(BOOL)enabled;
 
-/// 设置访问用户 ID，将其写入待确认事件后解除本次启动的强制登录上传阻塞。
+/// 设置访问用户 ID，并解除本次启动的强制登录上传阻塞；待确认事件写入该 ID 后开始补发。
 /// 仅在 forceLogin 开启时生效；每次启动仅首次有效调用生效。
 - (void)identify:(NSString *)deviceId;
 

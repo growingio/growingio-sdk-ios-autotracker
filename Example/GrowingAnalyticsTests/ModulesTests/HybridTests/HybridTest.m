@@ -24,6 +24,7 @@
 #import "GrowingServiceManager.h"
 #import "GrowingTrackerCore/Event/GrowingEventGenerator.h"
 #import "GrowingTrackerCore/Event/Tools/GrowingPersistenceDataProvider.h"
+#import "GrowingTrackerCore/GrowingRealTracker.h"
 #import "GrowingTrackerCore/Helpers/GrowingHelpers.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
 #import "GrowingTrackerCore/Manager/GrowingForceLogin.h"
@@ -259,7 +260,7 @@
     NSString *savedDeviceId = [GrowingPersistenceDataProvider sharedInstance].identifyDeviceId;
     GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
     [GrowingForceLogin setup];
-    XCTAssertTrue([GrowingForceLogin identify:@"hybrid-visitor"]);
+    [[GrowingRealTracker new] identify:@"hybrid-visitor"];
     GrowingHybridMockWebView *webView = [self mockWebView];
 
     [self sendGetNativeIdentityWithCallbackId:@"gio_identify_1" webView:webView];

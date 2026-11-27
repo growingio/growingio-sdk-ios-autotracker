@@ -18,6 +18,7 @@
 //  limitations under the License.
 
 #import "GrowingTrackerCore/Event/GrowingEventManager.h"
+#import "GrowingTrackerCore/Event/Base/GrowingBaseEvent+Private.h"
 #import "GrowingTrackerCore/Event/GrowingDataTraffic.h"
 #import "GrowingTrackerCore/Event/GrowingEventChannel.h"
 #import "GrowingTrackerCore/FileStorage/GrowingFileStorage.h"
@@ -184,8 +185,6 @@ static GrowingEventManager *sharedInstance = nil;
             [[GrowingSession currentSession] generateVisit];
         }
 
-        // 与读取设备 ID 时的身份状态一致，后续拦截器可能调用 identify。
-        BOOL forceLoginPending = [GrowingForceLogin isPending];
         [builder readPropertyInTrackThread];
 
         for (NSObject<GrowingEventInterceptor> *obj in self.allInterceptor) {
@@ -202,7 +201,7 @@ static GrowingEventManager *sharedInstance = nil;
             }
         }
 
-        [self writeToDatabaseWithEvent:event forceLoginPending:forceLoginPending];
+        [self writeToDatabaseWithEvent:event forceLoginPending:builder.forceLoginPending];
 
         for (NSObject<GrowingEventInterceptor> *obj in self.allInterceptor) {
             if ([obj respondsToSelector:@selector(growingEventManagerEventDidWrite:)]) {
@@ -235,6 +234,10 @@ static GrowingEventManager *sharedInstance = nil;
 // 所有通道的待确认事件都落盘后再开始发送。数据库写入失败时由下次发送重试。
 - (BOOL)prepareEventsForUpload {
     [self flushDB];
+    if (![GrowingForceLogin canSend]) {
+        GIOLogDebug(@"Force login is enabled, delay upload.");
+        return NO;
+    }
     NSString *deviceId = [GrowingForceLogin identifiedDeviceId];
     if (!deviceId) {
         return YES;

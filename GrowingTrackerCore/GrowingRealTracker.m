@@ -256,12 +256,10 @@ const int GrowingTrackerVersionCode = 41400;
 }
 
 - (void)identify:(NSString *)deviceId {
-    // 在 Growing 线程切换强制登录状态，与事件构建、入库和补发串行。
-    [GrowingDispatchManager dispatchInGrowingThread:^{
-        if ([GrowingForceLogin identify:deviceId]) {
-            [[GrowingEventManager sharedInstance] sendAllChannelEvents];
-        }
-    }];
+    // 同步切换强制登录状态，使 getDeviceId、ABTesting 等立即可见；数据库确认与补发在 Growing 线程执行。
+    if ([GrowingForceLogin identify:deviceId]) {
+        [[GrowingEventManager sharedInstance] sendAllChannelEvents];
+    }
 }
 
 - (NSString *)getDeviceId {
