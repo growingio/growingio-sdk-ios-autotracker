@@ -182,6 +182,66 @@
     XCTAssertEqualObjects([self builtDeviceId], @"  visitor-001  ");
 }
 
+- (void)testTrackerIdentifyUpdatesStateSynchronouslyWhileGrowingThreadBusy {
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
+    [GrowingForceLogin setup];
+
+    NSString *path = [self newDatabasePath];
+    GrowingEventDatabase *db = [GrowingEventDatabase databaseWithPath:path isProtobuf:NO];
+    GrowingBaseEvent *pendingEvent = [self eventWithName:@"pendingSync" deviceId:@"generated-device"];
+    GrowingEventChannel *channel = [GrowingEventChannel eventChannelWithName:@"Track"
+                                                                  eventTypes:@[pendingEvent.eventType]
+                                                             isRealtimeEvent:YES];
+    channel.persistenceType = GrowingEventPersistenceTypeJSON;
+    channel.db = db;
+
+    GrowingEventManager *manager = GrowingEventManager.sharedInstance;
+    NSArray *savedChannels = [manager valueForKey:@"allEventChannels"];
+    NSDictionary *savedChannelMap = [manager valueForKey:@"currentEventChannelMap"];
+    [GrowingDispatchManager
+        dispatchInGrowingThread:^{
+            [manager setValue:@[channel] forKey:@"allEventChannels"];
+            [manager setValue:@{pendingEvent.eventType: channel} forKey:@"currentEventChannelMap"];
+            [manager writeToDatabaseWithEvent:pendingEvent forceLoginPending:YES];
+        }
+                  waitUntilDone:YES];
+
+    dispatch_semaphore_t enteredGrowingThread = dispatch_semaphore_create(0);
+    dispatch_semaphore_t releaseGrowingThread = dispatch_semaphore_create(0);
+    [GrowingDispatchManager dispatchInGrowingThread:^{
+        dispatch_semaphore_signal(enteredGrowingThread);
+        dispatch_semaphore_wait(releaseGrowingThread, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    }];
+    XCTAssertEqual(dispatch_semaphore_wait(enteredGrowingThread, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)),
+                   0);
+
+    // GrowingThread 被阻塞期间，公开 identify 接口仍应同步更新设备 ID 与阻塞状态
+    GrowingTracker *tracker = [[GrowingTracker alloc] initWithTarget:[GrowingRealTracker new]];
+    [tracker identify:@"sync-visitor"];
+    XCTAssertTrue([GrowingForceLogin canSend]);
+    XCTAssertFalse([GrowingForceLogin isPending]);
+    XCTAssertEqualObjects([tracker getDeviceId], @"sync-visitor");
+    XCTAssertEqualObjects([self builtDeviceId], @"sync-visitor");
+
+    [tracker identify:@"ignored-second-visitor"];
+    XCTAssertEqualObjects([tracker getDeviceId], @"sync-visitor");
+    XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 0);
+
+    dispatch_semaphore_signal(releaseGrowingThread);
+    [self waitForEventThread];
+
+    XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 1);
+    XCTAssertEqualObjects([self deviceIdsInRequest:ForceLoginNetworkStub.sharedInstance.requests.lastObject],
+                          @{@"pendingSync": @"sync-visitor"});
+
+    [GrowingDispatchManager
+        dispatchInGrowingThread:^{
+            [manager setValue:savedChannels forKey:@"allEventChannels"];
+            [manager setValue:savedChannelMap forKey:@"currentEventChannelMap"];
+        }
+                  waitUntilDone:YES];
+}
+
 - (void)testIdentifyTruncatesOverlongIdOnCharacterBoundary {
     GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
     [GrowingForceLogin setup];
@@ -191,8 +251,8 @@
 
     // 第 1000 个 UTF-16 单元落在 emoji 代理对中间时，在 emoji 之前截断
     [GrowingForceLogin setup];
-    NSString *emojiId =
-        [[@"" stringByPaddingToLength:999 withString:@"x" startingAtIndex:0] stringByAppendingString:@"😀y"];
+    NSString *emojiId = [[@"" stringByPaddingToLength:999 withString:@"x"
+                                      startingAtIndex:0] stringByAppendingString:@"😀y"];
     XCTAssertTrue([GrowingForceLogin identify:emojiId]);
     XCTAssertEqualObjects([[GrowingRealTracker new] getDeviceId],
                           [@"" stringByPaddingToLength:999 withString:@"x" startingAtIndex:0]);
@@ -349,8 +409,8 @@
                                                              isRealtimeEvent:YES];
     channel.db = db;
     GrowingEventChannel *otherChannel = [GrowingEventChannel eventChannelWithName:@"Autotrack"
-                                                                      eventTypes:nil
-                                                                 isRealtimeEvent:NO];
+                                                                       eventTypes:nil
+                                                                  isRealtimeEvent:NO];
     otherChannel.db = [GrowingEventDatabase databaseWithPath:[self newDatabasePath] isProtobuf:NO];
     [self storePendingEventWithName:@"other" inDatabase:otherChannel.db];
     GrowingEventManager *manager = [GrowingEventManager new];
@@ -411,16 +471,17 @@
                                        @"policy INTEGER);"]);
     GrowingBaseEvent *event = [self eventWithName:@"legacy" deviceId:@"legacy-device"];
     id<GrowingEventPersistenceProtocol> legacy = [GrowingEventJSONPersistence persistenceEventWithEvent:event
-                                                                                                  uuid:@"legacy"];
+                                                                                                   uuid:@"legacy"];
     // 变参调用先赋值，避免逗号被 XCTAssert 宏拆成多个参数
-    BOOL inserted = [oldDB executeUpdate:@"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy) "
-                                         @"values(?,?,?,?,?,?)",
-                                         legacy.eventUUID,
-                                         legacy.data,
-                                         @((long long)([NSDate date].timeIntervalSince1970 * 1000)),
-                                         legacy.eventType,
-                                         legacy.sdkVersion,
-                                         @(legacy.policy)];
+    BOOL inserted = [oldDB executeUpdate:
+                               @"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy) "
+                               @"values(?,?,?,?,?,?)",
+                               legacy.eventUUID,
+                               legacy.data,
+                               @((long long)([NSDate date].timeIntervalSince1970 * 1000)),
+                               legacy.eventType,
+                               legacy.sdkVersion,
+                               @(legacy.policy)];
     XCTAssertTrue(inserted);
     XCTAssertFalse([oldDB columnExists:@"forceLoginPending" inTableWithName:@"namedcachetable"]);
     [oldDB close];

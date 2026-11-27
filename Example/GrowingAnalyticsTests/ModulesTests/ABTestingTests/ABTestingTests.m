@@ -1291,8 +1291,9 @@ static NSString *GrowingABTDecodeValue(NSString *value, unsigned long long stm) 
     XCTAssertNotEqualObjects(visitorId, generatedId);
 
     [self relaunchWithForceLoginAndPersistedVisitorId:nil];
-    XCTAssertTrue([GrowingForceLogin identify:visitorId]);
+    [[GrowingAutotracker sharedInstance] identify:visitorId];
     XCTAssertFalse([GrowingForceLogin isPending]);
+    XCTAssertEqualObjects([[GrowingAutotracker sharedInstance] getDeviceId], visitorId);
 
     // identify 后：distinctId 与缓存身份都使用访问用户 ID
     GrowingABTRequest *request = [[GrowingABTRequest alloc] init];

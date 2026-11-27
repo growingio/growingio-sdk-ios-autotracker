@@ -102,11 +102,19 @@ static BOOL growingForceLoginIdentified = NO;
     return deviceId;
 }
 
-+ (NSString *)eventDeviceIdWithGeneratedDeviceId:(NSString *)generatedDeviceId {
-    if ([self isPending]) {
-        return generatedDeviceId;
++ (NSString *)eventDeviceIdWithGeneratedDeviceId:(NSString *)generatedDeviceId
+                               forceLoginPending:(nullable BOOL *)forceLoginPending {
+    BOOL forceLogin = GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin;
+    GROWING_LOCK(growingForceLoginLock);
+    BOOL pending = forceLogin && !growingForceLoginIdentified;
+    NSString *deviceId = pending
+                             ? generatedDeviceId
+                             : (growingForceLoginDeviceId.length > 0 ? growingForceLoginDeviceId : generatedDeviceId);
+    GROWING_UNLOCK(growingForceLoginLock);
+    if (forceLoginPending) {
+        *forceLoginPending = pending;
     }
-    return [self deviceIdWithGeneratedDeviceId:generatedDeviceId];
+    return deviceId;
 }
 
 @end
