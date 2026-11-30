@@ -29,18 +29,13 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setup;
 /// 与 Web SDK 校验规则一致：非空即有效，不去除首尾空白，超过 1000 字符截断；每次启动仅首次有效调用生效
 + (BOOL)identify:(NSString *)deviceId;
-/// 本次启动通过 identify 接受的访问用户 ID，尚未接受时为 nil
-+ (nullable NSString *)identifiedDeviceId;
 /// 未开启 forceLogin，或本次启动已 identify 时为 YES
 + (BOOL)canSend;
-/// 当前构建的事件是否等待 identify 确认 deviceId（即 !canSend）
-+ (BOOL)isPending;
 /// 当前有效设备 ID：已持久化的访问用户 ID，否则为自动生成的设备 ID
-+ (NSString *)deviceIdWithGeneratedDeviceId:(NSString *)generatedDeviceId;
++ (NSString *)currentDeviceId;
 /// 原子获取构建事件使用的设备 ID 与待确认标志：待确认时为自动生成的设备 ID（*forceLoginPending =
 /// YES），否则为当前有效设备 ID（*forceLoginPending = NO）
-+ (NSString *)eventDeviceIdWithGeneratedDeviceId:(NSString *)generatedDeviceId
-                               forceLoginPending:(nullable BOOL *)forceLoginPending;
++ (NSString *)eventDeviceIdWithPending:(nullable BOOL *)forceLoginPending;
 
 @end
 

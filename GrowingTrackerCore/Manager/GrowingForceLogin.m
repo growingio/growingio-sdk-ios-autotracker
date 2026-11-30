@@ -21,6 +21,7 @@
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
 #import "GrowingTrackerCore/Public/GrowingTrackConfiguration.h"
 #import "GrowingTrackerCore/Thirdparty/Logger/GrowingLogger.h"
+#import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
 #import "GrowingTrackerCore/Utils/GrowingInternalMacros.h"
 
 // 与 Web SDK identify 一致：超出部分截断而非拒绝
@@ -58,6 +59,10 @@ static BOOL growingForceLoginIdentified = NO;
         // 按字符边界截断，避免拆开代理对导致 JSON 序列化失败
         NSRange range = [identifiedDeviceId rangeOfComposedCharacterSequenceAtIndex:kGrowingIdentifyDeviceIdMaxLength];
         identifiedDeviceId = [identifiedDeviceId substringToIndex:range.location];
+        if (identifiedDeviceId.length == 0) {
+            GIOLogInfo(@"Failed to identify, deviceId is empty after truncation");
+            return NO;
+        }
     }
 
     GROWING_LOCK(growingForceLoginLock);
@@ -74,13 +79,6 @@ static BOOL growingForceLoginIdentified = NO;
     return YES;
 }
 
-+ (nullable NSString *)identifiedDeviceId {
-    GROWING_LOCK(growingForceLoginLock);
-    NSString *deviceId = growingForceLoginIdentified ? growingForceLoginDeviceId : nil;
-    GROWING_UNLOCK(growingForceLoginLock);
-    return deviceId;
-}
-
 + (BOOL)canSend {
     if (!GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin) {
         return YES;
@@ -91,19 +89,18 @@ static BOOL growingForceLoginIdentified = NO;
     return identified;
 }
 
-+ (BOOL)isPending {
-    return ![self canSend];
-}
-
-+ (NSString *)deviceIdWithGeneratedDeviceId:(NSString *)generatedDeviceId {
++ (NSString *)currentDeviceId {
     GROWING_LOCK(growingForceLoginLock);
-    NSString *deviceId = growingForceLoginDeviceId.length > 0 ? growingForceLoginDeviceId : generatedDeviceId;
+    NSString *deviceId = growingForceLoginDeviceId;
     GROWING_UNLOCK(growingForceLoginLock);
-    return deviceId;
+    if (deviceId.length > 0) {
+        return deviceId;
+    }
+    return [GrowingDeviceInfo currentDeviceInfo].deviceIDString ?: @"";
 }
 
-+ (NSString *)eventDeviceIdWithGeneratedDeviceId:(NSString *)generatedDeviceId
-                               forceLoginPending:(nullable BOOL *)forceLoginPending {
++ (NSString *)eventDeviceIdWithPending:(nullable BOOL *)forceLoginPending {
+    NSString *generatedDeviceId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString ?: @"";
     BOOL forceLogin = GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin;
     GROWING_LOCK(growingForceLoginLock);
     BOOL pending = forceLogin && !growingForceLoginIdentified;

@@ -48,22 +48,18 @@
         GrowingSession *session = [GrowingSession currentSession];
         self.loginUserId = session.loginUserId;
         self.loginUserKey = session.loginUserKey;
-        self.userIdentity = [GrowingABTRequest identityWithDeviceId:[GrowingABTRequest currentDeviceId]
+        self.userIdentity = [GrowingABTRequest identityWithDeviceId:[GrowingForceLogin currentDeviceId]
                                                              userId:self.loginUserId
                                                             userKey:self.loginUserKey];
     }
     return self;
 }
 
-/// 当前有效设备 ID：强制登录已持久化的访问用户 ID，否则为自动生成的设备 ID；与事件、getDeviceId 保持一致
-+ (NSString *)currentDeviceId {
-    NSString *generatedDeviceId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString;
-    return [GrowingForceLogin deviceIdWithGeneratedDeviceId:generatedDeviceId ?: @""];
-}
-
 + (NSString *)currentIdentity {
     GrowingSession *session = [GrowingSession currentSession];
-    return [self identityWithDeviceId:[self currentDeviceId] userId:session.loginUserId userKey:session.loginUserKey];
+    return [self identityWithDeviceId:[GrowingForceLogin currentDeviceId]
+                               userId:session.loginUserId
+                              userKey:session.loginUserKey];
 }
 
 + (NSString *)identityWithDeviceId:(NSString *_Nullable)deviceId
@@ -103,7 +99,7 @@
     GrowingTrackConfiguration *config = GrowingConfigurationManager.sharedInstance.trackConfiguration;
     NSString *accountId = config.accountId;
     NSString *datasourceId = config.dataSourceId;
-    NSString *distinctId = [GrowingABTRequest currentDeviceId];
+    NSString *distinctId = [GrowingForceLogin currentDeviceId];
 
     NSMutableDictionary *parameters = @{
         @"accountId": accountId,

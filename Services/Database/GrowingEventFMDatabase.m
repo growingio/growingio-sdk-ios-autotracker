@@ -28,10 +28,8 @@ static const NSUInteger kPendingEventUpdateBatchSize = 100;
 @interface GrowingEventFMDatabase ()
 
 @property (nonatomic, copy, readonly) NSString *lastPathComponent;
-// 在数据库队列上使用，确认和插入不能交错。
 @property (nonatomic, assign) BOOL forceLoginPendingColumnReady;
-@property (nonatomic, copy, nullable) NSString *identifiedDeviceId;
-@property (nonatomic, assign) BOOL pendingEventsConfirmed;
+@property (nonatomic, copy, nullable) NSString *confirmedDeviceId;
 
 @end
 
@@ -127,11 +125,6 @@ static const NSUInteger kPendingEventUpdateBatchSize = 100;
     [self enumerateTableUsingBlock:^(GrowingFMResultSet *set, BOOL *stop) {
         if (mask & [set intForColumn:@"policy"]) {
             id<GrowingEventPersistenceProtocol> event = [self persistenceEventFromResultSet:set];
-            int pendingColumnIndex = [set columnIndexForName:@"forceLoginPending"];
-            if (pendingColumnIndex >= 0 && [set intForColumnIndex:pendingColumnIndex] == 1 &&
-                [(NSObject *)event respondsToSelector:@selector(setForceLoginPending:)]) {
-                event.forceLoginPending = YES;
-            }
             id value = event.data;
             if ([value isKindOfClass:[NSString class]]) {
                 eventsLength += [(NSString *)value dataUsingEncoding:NSUTF8StringEncoding].length;
@@ -204,15 +197,6 @@ static id dataByReplacingDeviceId(id<GrowingEventPersistenceProtocol> event, NSS
 
 - (BOOL)insertEvent:(id<GrowingEventPersistenceProtocol>)event inDatabase:(GrowingFMDatabase *)db {
     BOOL pending = isForceLoginPending(event);
-    id data = event.data;
-    if (pending && self.identifiedDeviceId) {
-        id confirmedData = dataByReplacingDeviceId(event, self.identifiedDeviceId);
-        if (confirmedData) {
-            data = confirmedData;
-            pending = NO;
-        }
-    }
-
     // 旧表补列失败时仍可写入事件。
     NSString *sql = pending && self.forceLoginPendingColumnReady
                         ? @"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy,forceLoginPending) "
@@ -220,7 +204,7 @@ static id dataByReplacingDeviceId(id<GrowingEventPersistenceProtocol> event, NSS
                         : @"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy) values(?,?,?,?,?,?)";
     BOOL result = [db executeUpdate:sql,
                                     event.eventUUID,
-                                    data,
+                                    event.data,
                                     @([GrowingULTimeUtil currentTimeMillis]),
                                     event.eventType,
                                     event.sdkVersion,
@@ -238,28 +222,37 @@ static id dataByReplacingDeviceId(id<GrowingEventPersistenceProtocol> event, NSS
             self.databaseError = error;
             return;
         }
-        if (self.pendingEventsConfirmed && [self.identifiedDeviceId isEqualToString:deviceId]) {
+        if ([self.confirmedDeviceId isEqualToString:deviceId]) {
             confirmed = YES;
             return;
         }
 
-        // 更新失败时仍保留本次 ID，之后才入库的待确认事件直接使用它。
-        self.identifiedDeviceId = deviceId;
         confirmed = [self persistPendingDeviceId:deviceId inDatabase:db];
-        self.pendingEventsConfirmed = confirmed;
+        if (confirmed) {
+            self.confirmedDeviceId = deviceId;
+        }
     }];
     return confirmed;
 }
 
 - (BOOL)persistPendingDeviceId:(NSString *)deviceId inDatabase:(GrowingFMDatabase *)db {
-    GrowingFMResultSet *schema = [db executeQuery:@"SELECT * FROM namedcachetable LIMIT 0"];
-    if (!schema) {
+    if (!self.forceLoginPendingColumnReady) {
+        return YES;
+    }
+
+    GrowingFMResultSet *check = [db executeQuery:@"SELECT 1 FROM namedcachetable WHERE forceLoginPending = 1 LIMIT 1"];
+    if (!check) {
         self.databaseError = [self readErrorInDatabase:db];
         return NO;
     }
-    self.forceLoginPendingColumnReady = [schema columnIndexForName:@"forceLoginPending"] >= 0;
-    [schema close];
-    if (!self.forceLoginPendingColumnReady) {
+    NSError *checkError = nil;
+    BOOL hasPending = [check nextWithError:&checkError];
+    [check close];
+    if (checkError) {
+        self.databaseError = checkError;
+        return NO;
+    }
+    if (!hasPending) {
         return YES;
     }
 

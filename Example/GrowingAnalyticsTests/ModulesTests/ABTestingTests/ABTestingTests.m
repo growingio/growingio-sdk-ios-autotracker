@@ -1229,7 +1229,7 @@ static NSString *GrowingABTDecodeValue(NSString *value, unsigned long long stm) 
     NSString *visitorId = @"abt-force-login-previous-visitor";
     NSString *generatedId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString;
     [self relaunchWithForceLoginAndPersistedVisitorId:visitorId];
-    XCTAssertTrue([GrowingForceLogin isPending]);
+    XCTAssertFalse([GrowingForceLogin canSend]);
 
     // 访问用户 ID 与自动生成 ID 两种身份下都有 TTL 内的有效缓存
     NSString *cachedLayerId = [NSUUID UUID].UUIDString;
@@ -1292,7 +1292,7 @@ static NSString *GrowingABTDecodeValue(NSString *value, unsigned long long stm) 
 
     [self relaunchWithForceLoginAndPersistedVisitorId:nil];
     [[GrowingAutotracker sharedInstance] identify:visitorId];
-    XCTAssertFalse([GrowingForceLogin isPending]);
+    XCTAssertTrue([GrowingForceLogin canSend]);
     XCTAssertEqualObjects([[GrowingAutotracker sharedInstance] getDeviceId], visitorId);
 
     // identify 后：distinctId 与缓存身份都使用访问用户 ID
@@ -1314,7 +1314,7 @@ static NSString *GrowingABTDecodeValue(NSString *value, unsigned long long stm) 
 
         // 之后关闭 forceLogin：不拦截，仍沿用已持久化的访问用户 ID，命中同一份缓存
         GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = NO;
-        XCTAssertFalse([GrowingForceLogin isPending]);
+        XCTAssertTrue([GrowingForceLogin canSend]);
         GrowingABTRequest *request2 = [[GrowingABTRequest alloc] init];
         request2.layerId = @"123456";
         XCTAssertEqualObjects(GrowingABTBodyParameters(request2)[@"distinctId"], visitorId);

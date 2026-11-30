@@ -128,9 +128,7 @@
     _domain = _domain.length > 0 ? _domain : deviceInfo.bundleID;
     _appState = deviceInfo.appState;
     // 在同一把锁内原子读取设备 ID 与待确认标志，避免并发或拦截器调用 identify 时两者不一致。
-    _deviceId = [GrowingForceLogin eventDeviceIdWithGeneratedDeviceId:deviceInfo.deviceIDString ?: @""
-                                                    forceLoginPending:&_forceLoginPending]
-                    ?: @"";
+    _deviceId = [GrowingForceLogin eventDeviceIdWithPending:&_forceLoginPending];
     _urlScheme = deviceInfo.urlScheme;
     _platform = deviceInfo.platform;
     _platformVersion = deviceInfo.platformVersion;
