@@ -25,6 +25,7 @@
 #import "GrowingTrackerCore/Event/GrowingCustomEvent.h"
 #import "GrowingTrackerCore/Event/GrowingEventChannel.h"
 #import "GrowingTrackerCore/Event/GrowingEventManager.h"
+#import "GrowingTrackerCore/Event/GrowingGeneralProps.h"
 #import "GrowingTrackerCore/Event/Tools/GrowingPersistenceDataProvider.h"
 #import "GrowingTrackerCore/GrowingRealTracker.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
@@ -487,6 +488,69 @@
                           @{@"leftover": @"persisted-visitor"});
     XCTAssertEqualObjects([self deviceIdsInDatabase:reopened], @{@"leftover": @"persisted-visitor"});
     XCTAssertEqualObjects([self pendingFlagsInDatabase:reopened], @{@"leftover": @NO});
+}
+
+- (void)testReentrantIdentifyDuringDynamicGeneralPropsConfirmsCurrentEvent {
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
+    [GrowingForceLogin setup];
+
+    NSString *path = [self newDatabasePath];
+    GrowingEventDatabase *db = [GrowingEventDatabase databaseWithPath:path isProtobuf:NO];
+    [self storePendingEventWithName:@"earlierPending" inDatabase:db];
+    XCTAssertTrue([db flush]);
+
+    NSString *eventType = GrowingCustomEvent.builder.eventType;
+    GrowingEventChannel *channel = [GrowingEventChannel eventChannelWithName:@"Track"
+                                                                  eventTypes:@[eventType]
+                                                             isRealtimeEvent:YES];
+    channel.persistenceType = GrowingEventPersistenceTypeJSON;
+    channel.db = db;
+
+    GrowingEventManager *manager = GrowingEventManager.sharedInstance;
+    NSArray *savedChannels = [manager valueForKey:@"allEventChannels"];
+    NSDictionary *savedChannelMap = [manager valueForKey:@"currentEventChannelMap"];
+    GrowingSession *session = [GrowingSession currentSession];
+    NSString *savedSessionId = session.sessionId;
+    BOOL savedSentVisit = session.isSentVisitAfterRefreshSessionId;
+
+    GrowingTracker *tracker = [[GrowingTracker alloc] initWithTarget:[GrowingRealTracker new]];
+    [GrowingDispatchManager
+        dispatchInGrowingThread:^{
+            [manager setValue:@[channel] forKey:@"allEventChannels"];
+            [manager setValue:@{eventType: channel} forKey:@"currentEventChannelMap"];
+            [session setValue:@"test-session" forKey:@"sessionId"];
+            [session setValue:@YES forKey:@"sentVisitAfterRefreshSessionId"];
+            [[GrowingGeneralProps sharedInstance] setDynamicGeneralPropsGenerator:^NSDictionary<NSString *, id> * {
+                [tracker identify:@"reentrant-visitor"];
+                return @{@"source": @"dynamic"};
+            }];
+        }
+                  waitUntilDone:YES];
+
+    [manager postEventBuilder:GrowingCustomEvent.builder.setEventName(@"reentrantEvent")];
+    [manager sendAllChannelEvents];
+    [self waitForEventThread];
+
+    NSMutableDictionary<NSString *, NSString *> *uploaded = [NSMutableDictionary dictionary];
+    for (id<GrowingRequestProtocol> request in ForceLoginNetworkStub.sharedInstance.requests) {
+        [uploaded addEntriesFromDictionary:[self deviceIdsInRequest:request]];
+    }
+    NSDictionary *expected = @{
+        @"earlierPending": @"reentrant-visitor",
+        @"reentrantEvent": @"reentrant-visitor",
+    };
+    XCTAssertEqualObjects(uploaded, expected);
+    XCTAssertEqual(db.countOfEvents, 0);
+
+    [GrowingDispatchManager
+        dispatchInGrowingThread:^{
+            [[GrowingGeneralProps sharedInstance] setDynamicGeneralPropsGenerator:nil];
+            [session setValue:savedSessionId forKey:@"sessionId"];
+            [session setValue:@(savedSentVisit) forKey:@"sentVisitAfterRefreshSessionId"];
+            [manager setValue:savedChannels forKey:@"allEventChannels"];
+            [manager setValue:savedChannelMap forKey:@"currentEventChannelMap"];
+        }
+                  waitUntilDone:YES];
 }
 
 - (void)testOldTableGetsForceLoginPendingColumn {
