@@ -422,7 +422,10 @@
         }
                   waitUntilDone:YES];
 
-    XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 0);
+    // 单通道确认失败仅回滚并阻塞该异常通道，不连坐其他正常通道
+    XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 1);
+    XCTAssertEqualObjects([self deviceIdsInRequest:ForceLoginNetworkStub.sharedInstance.requests.firstObject],
+                          @{@"other": @"visitor-A"});
     XCTAssertEqualObjects([self deviceIdsInDatabase:otherChannel.db], (@{@"other": @"visitor-A"}));
     XCTAssertEqualObjects([self deviceIdsInDatabase:db],
                           (@{@"first": @"generated-device", @"second": @"generated-device"}));
@@ -455,7 +458,7 @@
         @"lateBatchOne": @"visitor-A",
         @"lateBatchTwo": @"visitor-A"
     };
-    XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 1);
+    XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 2);
     XCTAssertEqualObjects([self deviceIdsInRequest:ForceLoginNetworkStub.sharedInstance.requests.lastObject], expected);
     XCTAssertEqualObjects([self deviceIdsInDatabase:db], expected);
     XCTAssertFalse([[self pendingFlagsInDatabase:db].allValues containsObject:@YES]);
