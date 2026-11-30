@@ -193,9 +193,13 @@ static id dataByReplacingDeviceId(id<GrowingEventPersistenceProtocol> event, NSS
 }
 
 - (BOOL)insertEvent:(id<GrowingEventPersistenceProtocol>)event inDatabase:(GrowingFMDatabase *)db {
-    BOOL pending = isForceLoginPending(event);
+    BOOL pending = isForceLoginPending(event) && self.forceLoginPendingColumnReady;
+    if (pending) {
+        // 拦截器或动态公共属性在 GrowingThread 重入调用 identify 时，待确认事件可能晚于首次确认入库，需使确认缓存失效。
+        self.confirmedDeviceId = nil;
+    }
     // 旧表补列失败时仍可写入事件。
-    NSString *sql = pending && self.forceLoginPendingColumnReady
+    NSString *sql = pending
                         ? @"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy,forceLoginPending) "
                           @"values(?,?,?,?,?,?,1)"
                         : @"INSERT INTO namedcachetable(key,value,createAt,type,sdkVersion,policy) values(?,?,?,?,?,?)";
