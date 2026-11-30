@@ -171,11 +171,8 @@ static id dataByReplacingDeviceId(id<GrowingEventPersistenceProtocol> event, NSS
 }
 
 - (BOOL)insertEvents:(NSArray<id<GrowingEventPersistenceProtocol>> *)events {
-    if (events.count == 0) {
+    if (!events || events.count == 0) {
         return YES;
-    }
-    if (events.count == 1) {
-        return [self insertEvent:events.firstObject];
     }
 
     __block BOOL result = NO;
