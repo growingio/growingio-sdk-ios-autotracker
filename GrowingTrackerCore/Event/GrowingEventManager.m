@@ -214,9 +214,7 @@ static GrowingEventManager *sharedInstance = nil;
 
 - (void)sendAllChannelEvents {
     [GrowingDispatchManager dispatchInGrowingThread:^{
-        if (![self prepareEventsForUpload]) {
-            return;
-        }
+        [self flushDB];
         for (GrowingEventChannel *channel in self.allEventChannels) {
             [self sendEventsOfChannel_unsafe:channel];
         }
@@ -225,18 +223,15 @@ static GrowingEventManager *sharedInstance = nil;
 
 - (void)sendEventsInstantWithChannel:(GrowingEventChannel *)channel {
     [GrowingDispatchManager dispatchInGrowingThread:^{
-        if ([self prepareEventsForUpload]) {
-            [self sendEventsOfChannel_unsafe:channel];
-        }
+        [self flushDB];
+        [self sendEventsOfChannel_unsafe:channel];
     }];
 }
 
-// 所有通道的待确认事件都落盘后再开始发送。数据库写入失败时由下次发送重试。
-- (BOOL)prepareEventsForUpload {
-    [self flushDB];
-    if (![GrowingForceLogin canSend]) {
-        GIOLogDebug(@"Force login is enabled, delay upload.");
-        return NO;
+// 当前通道的待确认事件落盘后再发送；单通道数据库异常时仅阻塞该通道等待下次重试，不影响其他通道。
+- (BOOL)confirmPendingEventsForChannel:(GrowingEventChannel *)channel {
+    if (!channel.db) {
+        return YES;
     }
     NSString *deviceId = [GrowingForceLogin identifiedDeviceId];
     if (!deviceId) {
@@ -245,20 +240,16 @@ static GrowingEventManager *sharedInstance = nil;
     if (!deviceId.length) {
         deviceId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString ?: @"";
     }
-
-    BOOL confirmed = YES;
-    for (GrowingEventChannel *channel in self.allEventChannels) {
-        if (channel.db && ![channel.db confirmPendingEventsWithDeviceId:deviceId]) {
-            confirmed = NO;
-        }
-    }
-    return confirmed;
+    return [channel.db confirmPendingEventsWithDeviceId:deviceId];
 }
 
 // 非安全 发送日志
 - (void)sendEventsOfChannel_unsafe:(GrowingEventChannel *)channel {
     if (![GrowingForceLogin canSend]) {
         GIOLogDebug(@"Force login is enabled, delay upload (channel = %@).", channel.name);
+        return;
+    }
+    if (![self confirmPendingEventsForChannel:channel]) {
         return;
     }
     if (channel.isUploading) {

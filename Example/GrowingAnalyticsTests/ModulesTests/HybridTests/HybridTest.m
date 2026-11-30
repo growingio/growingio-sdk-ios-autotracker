@@ -260,13 +260,19 @@
     NSString *savedDeviceId = [GrowingPersistenceDataProvider sharedInstance].identifyDeviceId;
     GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
     [GrowingForceLogin setup];
-    [[GrowingRealTracker new] identify:@"hybrid-visitor"];
     GrowingHybridMockWebView *webView = [self mockWebView];
 
+    // 未 identify 期间与关闭采集一致，下发 dataCollectionEnabled = NO 供 Web SDK 跳过分流
+    [self sendGetNativeIdentityWithCallbackId:@"gio_identify_pending" webView:webView];
+    NSDictionary *pendingIdentity = [self identityFromWebView:webView callbackId:@"gio_identify_pending"];
+    XCTAssertEqualObjects(pendingIdentity[@"dataCollectionEnabled"], @(NO));
+
+    [[GrowingRealTracker new] identify:@"hybrid-visitor"];
     [self sendGetNativeIdentityWithCallbackId:@"gio_identify_1" webView:webView];
 
     NSDictionary *identity = [self identityFromWebView:webView callbackId:@"gio_identify_1"];
     XCTAssertEqualObjects(identity[@"deviceId"], @"hybrid-visitor");
+    XCTAssertEqualObjects(identity[@"dataCollectionEnabled"], @(YES));
     GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = NO;
     [[GrowingPersistenceDataProvider sharedInstance] setIdentifyDeviceId:savedDeviceId];
     [GrowingForceLogin setup];

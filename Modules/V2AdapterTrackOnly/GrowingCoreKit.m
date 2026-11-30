@@ -22,6 +22,7 @@
 #import <objc/runtime.h>
 #import "GrowingTrackerCore/GrowingRealTracker.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
+#import "GrowingTrackerCore/Manager/GrowingForceLogin.h"
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Thirdparty/Logger/GrowingLogger.h"
 #import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
@@ -46,11 +47,12 @@ static id growing_getTracker(void) {
 }
 
 + (NSString *)getDeviceId {
-    return [GrowingDeviceInfo currentDeviceInfo].deviceIDString;
+    NSString *generatedDeviceId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString ?: @"";
+    return [GrowingForceLogin deviceIdWithGeneratedDeviceId:generatedDeviceId];
 }
 
 + (NSString *)getVisitUserId {
-    return [GrowingDeviceInfo currentDeviceInfo].deviceIDString;
+    return [self getDeviceId];
 }
 
 + (NSString *)getSessionId {
