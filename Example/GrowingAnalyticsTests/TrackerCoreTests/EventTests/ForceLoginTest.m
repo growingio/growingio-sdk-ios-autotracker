@@ -152,7 +152,6 @@
     [GrowingForceLogin setup];
     NSString *generatedId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString;
     XCTAssertFalse([GrowingForceLogin canSend]);
-    XCTAssertTrue([GrowingForceLogin isPending]);
     XCTAssertFalse([GrowingForceLogin identify:@""]);
     XCTAssertFalse([GrowingForceLogin canSend]);
     // 未解锁时事件使用自动生成的设备 ID
@@ -161,7 +160,6 @@
     // 与 Web SDK 一致：不去除首尾空白
     XCTAssertTrue([GrowingForceLogin identify:@"  visitor-001  "]);
     XCTAssertTrue([GrowingForceLogin canSend]);
-    XCTAssertFalse([GrowingForceLogin isPending]);
     XCTAssertEqualObjects([[GrowingRealTracker new] getDeviceId], @"  visitor-001  ");
     XCTAssertEqualObjects([self builtDeviceId], @"  visitor-001  ");
 
@@ -219,7 +217,6 @@
     GrowingTracker *tracker = [[GrowingTracker alloc] initWithTarget:[GrowingRealTracker new]];
     [tracker identify:@"sync-visitor"];
     XCTAssertTrue([GrowingForceLogin canSend]);
-    XCTAssertFalse([GrowingForceLogin isPending]);
     XCTAssertEqualObjects([tracker getDeviceId], @"sync-visitor");
     XCTAssertEqualObjects([self builtDeviceId], @"sync-visitor");
 
@@ -431,17 +428,14 @@
                           (@{@"first": @"generated-device", @"second": @"generated-device"}));
     XCTAssertEqualObjects([self pendingFlagsInDatabase:db], (@{@"first": @YES, @"second": @YES}));
 
-    [self storePendingEventWithName:@"lateSingle" inDatabase:db];
+    // identify 之后新构建的事件已直接携带确认后的 ID，不带待确认标志
+    GrowingBaseBuilder *lateBuilder = GrowingCustomEvent.builder.setEventName(@"lateAfterIdentify");
+    [lateBuilder readPropertyInTrackThread];
+    GrowingBaseEvent *lateEvent = lateBuilder.setSessionId(@"test-session").build;
+    [db setEvent:[db persistenceEventWithEvent:lateEvent uuid:@"lateAfterIdentify"] forKey:@"lateAfterIdentify"];
     XCTAssertTrue([db flush]);
-    [self storePendingEventWithName:@"lateBatchOne" inDatabase:db];
-    [self storePendingEventWithName:@"lateBatchTwo" inDatabase:db];
-    XCTAssertTrue([db flush]);
-    NSDictionary *beforeRetry = [self deviceIdsInDatabase:db];
-    NSDictionary *flagsBeforeRetry = [self pendingFlagsInDatabase:db];
-    for (NSString *name in @[@"lateSingle", @"lateBatchOne", @"lateBatchTwo"]) {
-        XCTAssertEqualObjects(beforeRetry[name], @"visitor-A");
-        XCTAssertEqualObjects(flagsBeforeRetry[name], @NO);
-    }
+    XCTAssertEqualObjects([self deviceIdsInDatabase:db][@"lateAfterIdentify"], @"visitor-A");
+    XCTAssertEqualObjects([self pendingFlagsInDatabase:db][@"lateAfterIdentify"], @NO);
 
     XCTAssertTrue([sql executeUpdate:@"DROP TRIGGER fail_confirmation"]);
     [sql close];
@@ -454,14 +448,45 @@
     NSDictionary *expected = @{
         @"first": @"visitor-A",
         @"second": @"visitor-A",
-        @"lateSingle": @"visitor-A",
-        @"lateBatchOne": @"visitor-A",
-        @"lateBatchTwo": @"visitor-A"
+        @"lateAfterIdentify": @"visitor-A"
     };
     XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 2);
     XCTAssertEqualObjects([self deviceIdsInRequest:ForceLoginNetworkStub.sharedInstance.requests.lastObject], expected);
     XCTAssertEqualObjects([self deviceIdsInDatabase:db], expected);
     XCTAssertFalse([[self pendingFlagsInDatabase:db].allValues containsObject:@YES]);
+}
+
+- (void)testDisablingForceLoginConfirmsLeftoverPendingEvents {
+    GrowingTrackConfiguration *config = GrowingConfigurationManager.sharedInstance.trackConfiguration;
+    config.forceLogin = YES;
+    [GrowingForceLogin setup];
+    XCTAssertTrue([GrowingForceLogin identify:@"persisted-visitor"]);
+
+    // 模拟下一次启动仍开启 forceLogin，产生待确认事件但未 identify 即退出
+    [GrowingForceLogin setup];
+    NSString *path = [self newDatabasePath];
+    GrowingEventDatabase *db = [GrowingEventDatabase databaseWithPath:path isProtobuf:NO];
+    [self storePendingEventWithName:@"leftover" inDatabase:db];
+    XCTAssertTrue([db flush]);
+
+    // 之后发版关闭 forceLogin：补发时统一在库内确认设备 ID 并清除待确认标志
+    config.forceLogin = NO;
+    ForceLoginNetworkStub.sharedInstance.shouldFail = YES;
+    GrowingEventDatabase *reopened = [GrowingEventDatabase databaseWithPath:path isProtobuf:NO];
+    GrowingEventChannel *channel = [GrowingEventChannel eventChannelWithName:@"Track"
+                                                                  eventTypes:nil
+                                                             isRealtimeEvent:YES];
+    channel.db = reopened;
+    GrowingEventManager *manager = [GrowingEventManager new];
+    [manager setValue:@[channel] forKey:@"allEventChannels"];
+    [manager sendAllChannelEvents];
+    [self waitForEventThread];
+
+    XCTAssertEqual(ForceLoginNetworkStub.sharedInstance.requests.count, 1);
+    XCTAssertEqualObjects([self deviceIdsInRequest:ForceLoginNetworkStub.sharedInstance.requests.lastObject],
+                          @{@"leftover": @"persisted-visitor"});
+    XCTAssertEqualObjects([self deviceIdsInDatabase:reopened], @{@"leftover": @"persisted-visitor"});
+    XCTAssertEqualObjects([self pendingFlagsInDatabase:reopened], @{@"leftover": @NO});
 }
 
 - (void)testOldTableGetsForceLoginPendingColumn {
@@ -589,13 +614,27 @@
     return builder.build.deviceId;
 }
 
-/// eventName -> forceLoginPending
+/// eventName -> forceLoginPending（直接读取数据库列，验证真实落盘标志）
 - (NSDictionary<NSString *, NSNumber *> *)pendingFlagsInDatabase:(GrowingEventDatabase *)db {
-    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSString *> *namesByUUID = [NSMutableDictionary dictionary];
     for (id<GrowingEventPersistenceProtocol> event in [db getEventsByCount:10 limitSize:100000 policy:~0UL]) {
         NSDictionary *jsonObject = event.toJSONObject;
-        result[jsonObject[@"eventName"]] = @(event.forceLoginPending);
+        if (event.eventUUID && jsonObject[@"eventName"]) {
+            namesByUUID[event.eventUUID] = jsonObject[@"eventName"];
+        }
     }
+    GrowingFMDatabaseQueue *queue = [[db valueForKey:@"db"] valueForKey:@"db"];
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    [queue inDatabase:^(GrowingFMDatabase *sqlDB) {
+        GrowingFMResultSet *set = [sqlDB executeQuery:@"SELECT key, forceLoginPending FROM namedcachetable"];
+        while ([set next]) {
+            NSString *name = namesByUUID[[set stringForColumn:@"key"]];
+            if (name) {
+                result[name] = @([set intForColumn:@"forceLoginPending"] == 1);
+            }
+        }
+        [set close];
+    }];
     return result;
 }
 

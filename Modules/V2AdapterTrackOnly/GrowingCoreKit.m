@@ -35,7 +35,7 @@ static id growing_getTracker(void) {
         return nil;
     }
 
-    return ((id (*)(id, SEL))objc_msgSend)(class, selector);
+    return ((id(*)(id, SEL))objc_msgSend)(class, selector);
 }
 
 @implementation Growing
@@ -47,8 +47,7 @@ static id growing_getTracker(void) {
 }
 
 + (NSString *)getDeviceId {
-    NSString *generatedDeviceId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString ?: @"";
-    return [GrowingForceLogin deviceIdWithGeneratedDeviceId:generatedDeviceId];
+    return [GrowingForceLogin currentDeviceId];
 }
 
 + (NSString *)getVisitUserId {

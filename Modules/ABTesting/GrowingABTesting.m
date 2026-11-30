@@ -102,7 +102,7 @@ static NSString *const kABTExpStrategyName = @"$exp_strategy_name";
 + (void)fetchExperiment:(NSString *)layerId
          completedBlock:(void (^)(GrowingABTExperiment *_Nullable))completedBlock
              retryCount:(NSInteger)retryCount {
-    if ([GrowingForceLogin isPending]) {
+    if (![GrowingForceLogin canSend]) {
         GIOLogDebug(@"[GrowingABTesting] -fetchExperiment: forceLogin is enabled and not identified yet");
         // 强制登录未 identify 期间与关闭采集一致：不读缓存、不发起分流请求、不重试、不上报入组事件
         if (completedBlock) {

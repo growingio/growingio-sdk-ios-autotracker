@@ -168,7 +168,7 @@ static CGFloat const kGrowingGetDomTreeDefaultTimeOut = 10.0f;
     GrowingDeviceInfo *deviceInfo = [GrowingDeviceInfo currentDeviceInfo];
 
     NSMutableDictionary *identity = [NSMutableDictionary dictionary];
-    identity[@"deviceId"] = [GrowingForceLogin deviceIdWithGeneratedDeviceId:deviceInfo.deviceIDString] ?: @"";
+    identity[@"deviceId"] = [GrowingForceLogin currentDeviceId];
     if (session.loginUserId.length > 0) {
         identity[@"userId"] = session.loginUserId;
     }

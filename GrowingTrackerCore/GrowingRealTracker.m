@@ -263,8 +263,7 @@ const int GrowingTrackerVersionCode = 41400;
 }
 
 - (NSString *)getDeviceId {
-    NSString *generatedDeviceId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString ?: @"";
-    return [GrowingForceLogin deviceIdWithGeneratedDeviceId:generatedDeviceId];
+    return [GrowingForceLogin currentDeviceId];
 }
 
 - (void)setLocation:(double)latitude longitude:(double)longitude {
