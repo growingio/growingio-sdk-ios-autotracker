@@ -18,10 +18,12 @@
 //  limitations under the License.
 
 #import "GrowingTrackerCore/Public/GrowingBaseEvent.h"
+#import "GrowingTrackerCore/Event/Base/GrowingBaseEvent+Private.h"
 #import "GrowingTrackerCore/Event/GrowingGeneralProps.h"
 #import "GrowingTrackerCore/Event/Tools/GrowingPersistenceDataProvider.h"
 #import "GrowingTrackerCore/GrowingRealTracker.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
+#import "GrowingTrackerCore/Manager/GrowingForceLogin.h"
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Network/GrowingNetworkInterfaceManager.h"
 #import "GrowingTrackerCore/Public/GrowingFieldsIgnore.h"
@@ -125,7 +127,8 @@
     GrowingDeviceInfo *deviceInfo = [GrowingDeviceInfo currentDeviceInfo];
     _domain = _domain.length > 0 ? _domain : deviceInfo.bundleID;
     _appState = deviceInfo.appState;
-    _deviceId = deviceInfo.deviceIDString ?: @"";
+    // 在同一把锁内原子读取设备 ID 与待确认标志，避免并发或拦截器调用 identify 时两者不一致。
+    _deviceId = [GrowingForceLogin eventDeviceIdWithPending:&_forceLoginPending];
     _urlScheme = deviceInfo.urlScheme;
     _platform = deviceInfo.platform;
     _platformVersion = deviceInfo.platformVersion;

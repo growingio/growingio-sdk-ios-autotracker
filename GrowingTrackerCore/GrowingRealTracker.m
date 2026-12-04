@@ -27,6 +27,7 @@
 #import "GrowingTrackerCore/Helpers/GrowingHelpers.h"
 #import "GrowingTrackerCore/LogFormat/GrowingWSLoggerFormat.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
+#import "GrowingTrackerCore/Manager/GrowingForceLogin.h"
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Network/GrowingNetworkInterfaceManager.h"
 #import "GrowingTrackerCore/Public/GrowingAttributesBuilder.h"
@@ -59,6 +60,7 @@ const int GrowingTrackerVersionCode = 41400;
         _configuration = [configuration copyWithZone:nil];
         _launchOptions = [launchOptions copy];
         GrowingConfigurationManager.sharedInstance.trackConfiguration = _configuration;
+        [GrowingForceLogin setup];
 
         [self loggerSetting];
         [GrowingDeviceInfo setup];
@@ -253,8 +255,15 @@ const int GrowingTrackerVersionCode = 41400;
     }];
 }
 
+- (void)identify:(NSString *)deviceId {
+    // 同步切换强制登录状态，使 getDeviceId、ABTesting 等立即可见；数据库确认与补发在 Growing 线程执行。
+    if ([GrowingForceLogin identify:deviceId]) {
+        [[GrowingEventManager sharedInstance] sendAllChannelEvents];
+    }
+}
+
 - (NSString *)getDeviceId {
-    return [GrowingDeviceInfo currentDeviceInfo].deviceIDString;
+    return [GrowingForceLogin currentDeviceId];
 }
 
 - (void)setLocation:(double)latitude longitude:(double)longitude {

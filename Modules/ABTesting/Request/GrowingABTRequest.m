@@ -23,6 +23,7 @@
 
 #import "GrowingTrackerCore/Helpers/GrowingHelpers.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
+#import "GrowingTrackerCore/Manager/GrowingForceLogin.h"
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Network/Request/Adapter/GrowingRequestAdapter.h"
 #import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
@@ -47,7 +48,7 @@
         GrowingSession *session = [GrowingSession currentSession];
         self.loginUserId = session.loginUserId;
         self.loginUserKey = session.loginUserKey;
-        self.userIdentity = [GrowingABTRequest identityWithDeviceId:[GrowingDeviceInfo currentDeviceInfo].deviceIDString
+        self.userIdentity = [GrowingABTRequest identityWithDeviceId:[GrowingForceLogin currentDeviceId]
                                                              userId:self.loginUserId
                                                             userKey:self.loginUserKey];
     }
@@ -56,7 +57,7 @@
 
 + (NSString *)currentIdentity {
     GrowingSession *session = [GrowingSession currentSession];
-    return [self identityWithDeviceId:[GrowingDeviceInfo currentDeviceInfo].deviceIDString
+    return [self identityWithDeviceId:[GrowingForceLogin currentDeviceId]
                                userId:session.loginUserId
                               userKey:session.loginUserKey];
 }
@@ -98,7 +99,7 @@
     GrowingTrackConfiguration *config = GrowingConfigurationManager.sharedInstance.trackConfiguration;
     NSString *accountId = config.accountId;
     NSString *datasourceId = config.dataSourceId;
-    NSString *distinctId = [GrowingDeviceInfo currentDeviceInfo].deviceIDString;
+    NSString *distinctId = [GrowingForceLogin currentDeviceId];
 
     NSMutableDictionary *parameters = @{
         @"accountId": accountId,

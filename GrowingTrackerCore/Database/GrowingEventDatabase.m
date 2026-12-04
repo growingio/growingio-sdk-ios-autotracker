@@ -145,6 +145,17 @@ NSString *const GrowingEventDatabaseErrorDomain = @"com.growing.event.database.e
     return YES;
 }
 
+- (BOOL)confirmPendingEventsWithDeviceId:(NSString *)deviceId {
+    if (![self.db respondsToSelector:@selector(confirmPendingEventsWithDeviceId:)]) {
+        return YES;
+    }
+    BOOL confirmed = [self.db confirmPendingEventsWithDeviceId:deviceId];
+    if (!confirmed) {
+        [self handleDatabaseError:[self.db lastError]];
+    }
+    return confirmed;
+}
+
 - (BOOL)clearAllItems {
     if (![self flush]) {
         return NO;

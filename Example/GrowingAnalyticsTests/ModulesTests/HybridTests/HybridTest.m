@@ -24,8 +24,10 @@
 #import "GrowingServiceManager.h"
 #import "GrowingTrackerCore/Event/GrowingEventGenerator.h"
 #import "GrowingTrackerCore/Event/Tools/GrowingPersistenceDataProvider.h"
+#import "GrowingTrackerCore/GrowingRealTracker.h"
 #import "GrowingTrackerCore/Helpers/GrowingHelpers.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
+#import "GrowingTrackerCore/Manager/GrowingForceLogin.h"
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Thread/GrowingDispatchManager.h"
 #import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
@@ -252,6 +254,28 @@
     // isNewDevice 恒返回，不因取值为 NO 而缺省
     XCTAssertTrue([identity[@"isNewDevice"] isKindOfClass:NSNumber.class]);
     XCTAssertEqualObjects(identity[@"isNewDevice"], @([GrowingDeviceInfo currentDeviceInfo].isNewDeviceInFirstSession));
+}
+
+- (void)testGetNativeIdentityWithIdentifiedDeviceId {
+    NSString *savedDeviceId = [GrowingPersistenceDataProvider sharedInstance].identifyDeviceId;
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
+    [GrowingForceLogin setup];
+    GrowingHybridMockWebView *webView = [self mockWebView];
+
+    // 未 identify 期间与关闭采集一致，下发 dataCollectionEnabled = NO 供 Web SDK 跳过分流
+    [self sendGetNativeIdentityWithCallbackId:@"gio_identify_pending" webView:webView];
+    NSDictionary *pendingIdentity = [self identityFromWebView:webView callbackId:@"gio_identify_pending"];
+    XCTAssertEqualObjects(pendingIdentity[@"dataCollectionEnabled"], @(NO));
+
+    [[GrowingRealTracker new] identify:@"hybrid-visitor"];
+    [self sendGetNativeIdentityWithCallbackId:@"gio_identify_1" webView:webView];
+
+    NSDictionary *identity = [self identityFromWebView:webView callbackId:@"gio_identify_1"];
+    XCTAssertEqualObjects(identity[@"deviceId"], @"hybrid-visitor");
+    XCTAssertEqualObjects(identity[@"dataCollectionEnabled"], @(YES));
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = NO;
+    [[GrowingPersistenceDataProvider sharedInstance] setIdentifyDeviceId:savedDeviceId];
+    [GrowingForceLogin setup];
 }
 
 - (void)testGetNativeIdentityWithLoginUser {
