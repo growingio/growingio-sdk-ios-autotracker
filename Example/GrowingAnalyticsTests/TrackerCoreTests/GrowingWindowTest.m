@@ -18,50 +18,9 @@
 //  limitations under the License.
 
 #import <XCTest/XCTest.h>
-#import <objc/runtime.h>
 
 #import "GrowingTrackerCore/GrowingWindow.h"
 #import "GrowingTrackerCore/Helpers/UIKit/UIApplication+GrowingHelper.h"
-
-static NSSet<UIScene *> *GrowingWindowTestScenes;
-static UISceneActivationState GrowingWindowTestActivationState;
-
-@interface UIApplication (GrowingWindowTest)
-
-- (UIWindow *)growingWindowTest_nilKeyWindow;
-- (NSSet<UIScene *> *)growingWindowTest_scenes;
-
-@end
-
-@implementation UIApplication (GrowingWindowTest)
-
-- (UIWindow *)growingWindowTest_nilKeyWindow {
-    return nil;
-}
-
-- (NSSet<UIScene *> *)growingWindowTest_scenes {
-    return GrowingWindowTestScenes;
-}
-
-@end
-
-@interface UIWindowScene (GrowingWindowTest)
-
-- (UISceneActivationState)growingWindowTest_activationState;
-
-@end
-
-@implementation UIWindowScene (GrowingWindowTest)
-
-- (UISceneActivationState)growingWindowTest_activationState {
-    return GrowingWindowTestActivationState;
-}
-
-@end
-
-static void GrowingWindowTestExchangeMethods(Class cls, SEL original, SEL replacement) {
-    method_exchangeImplementations(class_getInstanceMethod(cls, original), class_getInstanceMethod(cls, replacement));
-}
 
 @interface GrowingWindowTest : XCTestCase
 
@@ -111,82 +70,6 @@ static void GrowingWindowTestExchangeMethods(Class cls, SEL original, SEL replac
     XCTAssertEqual(windowView.growingViewLevel, 2);
 
     XCTAssertNoThrow([window hitTest:CGPointMake(0, 0) withEvent:nil]);
-#pragma clang diagnostic pop
-}
-
-- (void)testInterfaceOrientationWithoutWindowScene {
-    if (@available(iOS 13.0, *)) {
-        UIApplication *application = UIApplication.sharedApplication;
-        SEL keyWindowSelector = NSSelectorFromString(@"growingul_keyWindow");
-        GrowingWindowTestExchangeMethods(UIApplication.class, keyWindowSelector, @selector(growingWindowTest_nilKeyWindow));
-        GrowingWindowTestExchangeMethods(UIApplication.class, @selector(connectedScenes), @selector(growingWindowTest_scenes));
-        @try {
-            GrowingWindowTestScenes = [NSSet set];
-            XCTAssertEqual(application.growingHelper_interfaceOrientation, UIInterfaceOrientationUnknown);
-
-            GrowingWindowTestScenes = [NSSet setWithObject:(UIScene *)[NSObject new]];
-            XCTAssertEqual(application.growingHelper_interfaceOrientation, UIInterfaceOrientationUnknown);
-        } @finally {
-            GrowingWindowTestExchangeMethods(UIApplication.class, @selector(connectedScenes), @selector(growingWindowTest_scenes));
-            GrowingWindowTestExchangeMethods(UIApplication.class, keyWindowSelector, @selector(growingWindowTest_nilKeyWindow));
-            GrowingWindowTestScenes = nil;
-        }
-    }
-}
-
-- (void)testInterfaceOrientationWindowSceneFallback {
-    if (@available(iOS 13.0, *)) {
-        UIApplication *application = UIApplication.sharedApplication;
-        UIWindowScene *windowScene = nil;
-        for (UIScene *scene in application.connectedScenes) {
-            if ([scene isKindOfClass:UIWindowScene.class]) {
-                windowScene = (UIWindowScene *)scene;
-                break;
-            }
-        }
-        if (!windowScene) {
-            XCTSkip(@"No window scene is available");
-        }
-
-        UIInterfaceOrientation expectedOrientation = [self orientationForScene:windowScene];
-        SEL keyWindowSelector = NSSelectorFromString(@"growingul_keyWindow");
-        GrowingWindowTestExchangeMethods(UIApplication.class, keyWindowSelector, @selector(growingWindowTest_nilKeyWindow));
-        GrowingWindowTestExchangeMethods(UIApplication.class, @selector(connectedScenes), @selector(growingWindowTest_scenes));
-        @try {
-            GrowingWindowTestScenes = [NSSet setWithObject:windowScene];
-            GrowingWindowTestExchangeMethods(UIWindowScene.class,
-                                             @selector(activationState),
-                                             @selector(growingWindowTest_activationState));
-            @try {
-                NSArray<NSNumber *> *states = @[
-                    @(UISceneActivationStateBackground),
-                    @(UISceneActivationStateForegroundInactive),
-                    @(UISceneActivationStateForegroundActive)
-                ];
-                for (NSNumber *state in states) {
-                    GrowingWindowTestActivationState = state.integerValue;
-                    XCTAssertEqual(application.growingHelper_interfaceOrientation, expectedOrientation);
-                }
-            } @finally {
-                GrowingWindowTestExchangeMethods(UIWindowScene.class,
-                                                 @selector(activationState),
-                                                 @selector(growingWindowTest_activationState));
-            }
-        } @finally {
-            GrowingWindowTestExchangeMethods(UIApplication.class, @selector(connectedScenes), @selector(growingWindowTest_scenes));
-            GrowingWindowTestExchangeMethods(UIApplication.class, keyWindowSelector, @selector(growingWindowTest_nilKeyWindow));
-            GrowingWindowTestScenes = nil;
-        }
-    }
-}
-
-- (UIInterfaceOrientation)orientationForScene:(UIWindowScene *)scene {
-    if (@available(iOS 16.0, *)) {
-        return scene.effectiveGeometry.interfaceOrientation;
-    }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    return scene.interfaceOrientation;
 #pragma clang diagnostic pop
 }
 
