@@ -22,6 +22,7 @@
 #if Growing_OS_IOS
 @interface UIApplication (GrowingHelper)
 
+- (UIInterfaceOrientation)growingHelper_interfaceOrientation;
 - (NSArray<UIWindow *> *)growingHelper_allWindowsWithoutGrowingWindow;
 
 @end

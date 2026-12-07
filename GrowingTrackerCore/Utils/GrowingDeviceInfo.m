@@ -100,7 +100,8 @@ NSString *const kGrowingKeychainUserIdKey = @"kGrowingIOKeychainUserIdKey";
 
         _deviceOrientation = @"PORTRAIT";
 #if Growing_OS_PURE_IOS
-        UIInterfaceOrientation orientation = [[GrowingULApplication sharedApplication] statusBarOrientation];
+        UIInterfaceOrientation orientation =
+            [[GrowingULApplication sharedApplication] growingHelper_interfaceOrientation];
         if (orientation != UIInterfaceOrientationUnknown) {
             _deviceOrientation = UIInterfaceOrientationIsPortrait(orientation) ? @"PORTRAIT" : @"LANDSCAPE";
         }
@@ -177,7 +178,7 @@ NSString *const kGrowingKeychainUserIdKey = @"kGrowingIOKeychainUserIdKey";
 
 #if Growing_OS_PURE_IOS
 - (void)handleStatusBarOrientationChange:(NSNotification *)notification {
-    UIInterfaceOrientation orientation = [[GrowingULApplication sharedApplication] statusBarOrientation];
+    UIInterfaceOrientation orientation = [[GrowingULApplication sharedApplication] growingHelper_interfaceOrientation];
     if (orientation != UIInterfaceOrientationUnknown) {
         _deviceOrientation = UIInterfaceOrientationIsPortrait(orientation) ? @"PORTRAIT" : @"LANDSCAPE";
     }
