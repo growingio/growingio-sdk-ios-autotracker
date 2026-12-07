@@ -46,7 +46,8 @@
     NSNotification *notification = [NSNotification notificationWithName:@"GrowingOrientationTest" object:nil];
     XCTAssertNoThrow([deviceInfo safePerformSelector:@selector(handleStatusBarOrientationChange:)
                                            arguments:notification]);
-    XCTAssertTrue([@[@"PORTRAIT", @"LANDSCAPE"] containsObject:deviceInfo.deviceOrientation]);
+    NSArray<NSString *> *orientations = @[@"PORTRAIT", @"LANDSCAPE"];
+    XCTAssertTrue([orientations containsObject:deviceInfo.deviceOrientation]);
 #pragma clang diagnostic pop
 }
 
