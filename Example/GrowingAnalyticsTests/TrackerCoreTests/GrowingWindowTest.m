@@ -20,6 +20,7 @@
 #import <XCTest/XCTest.h>
 
 #import "GrowingTrackerCore/GrowingWindow.h"
+#import "GrowingTrackerCore/Helpers/UIKit/UIApplication+GrowingHelper.h"
 
 @interface GrowingWindowTest : XCTestCase
 
@@ -43,7 +44,7 @@
     XCTAssertTrue(window.rootViewController.shouldAutorotate);
     XCTAssertEqual(window.rootViewController.supportedInterfaceOrientations, UIInterfaceOrientationMaskAll);
     XCTAssertEqual(window.rootViewController.preferredInterfaceOrientationForPresentation,
-                   [[UIApplication sharedApplication] statusBarOrientation]);
+                   [[UIApplication sharedApplication] growingHelper_interfaceOrientation]);
 }
 
 - (void)testGrowingWindow {

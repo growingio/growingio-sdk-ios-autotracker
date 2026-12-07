@@ -26,6 +26,42 @@
 
 @implementation UIApplication (GrowingHelper)
 
+- (UIInterfaceOrientation)growingHelper_interfaceOrientation {
+    if (@available(iOS 13.0, macCatalyst 13.1, *)) {
+        UIWindowScene *windowScene = self.growingul_keyWindow.windowScene;
+        if (!windowScene) {
+            UIWindowScene *fallbackScene = nil;
+            for (UIScene *scene in self.connectedScenes) {
+                if (![scene isKindOfClass:[UIWindowScene class]]) {
+                    continue;
+                }
+                if (scene.activationState == UISceneActivationStateForegroundActive) {
+                    windowScene = (UIWindowScene *)scene;
+                    break;
+                }
+                if (!fallbackScene || scene.activationState == UISceneActivationStateForegroundInactive) {
+                    fallbackScene = (UIWindowScene *)scene;
+                }
+            }
+            windowScene = windowScene ?: fallbackScene;
+        }
+        if (!windowScene) {
+            return UIInterfaceOrientationUnknown;
+        }
+        if (@available(iOS 16.0, macCatalyst 16.0, *)) {
+            return windowScene.effectiveGeometry.interfaceOrientation;
+        }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        return windowScene.interfaceOrientation;
+#pragma clang diagnostic pop
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return self.statusBarOrientation;
+#pragma clang diagnostic pop
+}
+
 /// 当使用UIAlertView时，系统会创建一个_UIAlertControllerShimPresenterWindow
 /// 并且调用[self windows]时，该数组中没有这个_UIAlertControllerShimPresenterWindow
 /// 我们需要将其加入数组中

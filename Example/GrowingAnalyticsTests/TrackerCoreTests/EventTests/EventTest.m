@@ -29,6 +29,7 @@
 #import "GrowingTrackerCore/Event/GrowingEventManager.h"
 #import "GrowingTrackerCore/Event/GrowingLoginUserAttributesEvent.h"
 #import "GrowingTrackerCore/Event/GrowingVisitEvent.h"
+#import "GrowingTrackerCore/Helpers/UIKit/UIApplication+GrowingHelper.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
@@ -299,7 +300,7 @@
     // SDK配置pageEvent.orientation的逻辑
     __block NSString *deviceOrientation = @"PORTRAIT";
     dispatch_block_t block = ^{
-        UIInterfaceOrientation orientation = [[UIApplication sharedApplication] statusBarOrientation];
+        UIInterfaceOrientation orientation = [[UIApplication sharedApplication] growingHelper_interfaceOrientation];
         if (orientation != UIInterfaceOrientationUnknown) {
             deviceOrientation = UIInterfaceOrientationIsPortrait(orientation) ? @"PORTRAIT" : @"LANDSCAPE";
         }

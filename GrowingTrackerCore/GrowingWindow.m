@@ -21,6 +21,7 @@
 
 #if Growing_OS_IOS
 #import "GrowingTrackerCore/GrowingWindow.h"
+#import "GrowingTrackerCore/Helpers/UIKit/UIApplication+GrowingHelper.h"
 #import "GrowingULApplication.h"
 
 @interface GrowingWindowViewController : UIViewController
@@ -38,7 +39,7 @@
 }
 
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
-    return [[GrowingULApplication sharedApplication] statusBarOrientation];
+    return [[GrowingULApplication sharedApplication] growingHelper_interfaceOrientation];
 }
 
 @end
