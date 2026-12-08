@@ -181,7 +181,8 @@ static CGFloat const kGrowingGetDomTreeDefaultTimeOut = 10.0f;
     // 由Web SDK在关闭采集或强制登录未identify时跳过分流请求；身份字段仍照常返回，避免未适配该字段的Web
     // SDK拿不到身份而回落自身身份
     GrowingTrackConfiguration *config = GrowingConfigurationManager.sharedInstance.trackConfiguration;
-    identity[@"dataCollectionEnabled"] = @(config.dataCollectionEnabled && [GrowingForceLogin canSend]);
+    BOOL dataCollectionEnabled = config.dataCollectionEnabled && [GrowingForceLogin canSend];
+    identity[@"dataCollectionEnabled"] = @(dataCollectionEnabled);
 
     NSString *json = [identity growingHelper_jsonString];
     if (json.length == 0) {
