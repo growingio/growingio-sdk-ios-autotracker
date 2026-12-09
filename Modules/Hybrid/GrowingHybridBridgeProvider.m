@@ -167,6 +167,9 @@ static CGFloat const kGrowingGetDomTreeDefaultTimeOut = 10.0f;
     GrowingSession *session = [GrowingSession currentSession];
     GrowingDeviceInfo *deviceInfo = [GrowingDeviceInfo currentDeviceInfo];
 
+    // 先读取解锁状态再读取 deviceId：单次启动 identify 只能成功一次，解锁状态只会从 NO 变为 YES，
+    // 先读到 YES 时随后必读到新 ID，避免并发 identify 下返回“旧 deviceId + dataCollectionEnabled=true”
+    BOOL canSend = [GrowingForceLogin canSend];
     NSMutableDictionary *identity = [NSMutableDictionary dictionary];
     identity[@"deviceId"] = [GrowingForceLogin currentDeviceId];
     if (session.loginUserId.length > 0) {
@@ -181,7 +184,7 @@ static CGFloat const kGrowingGetDomTreeDefaultTimeOut = 10.0f;
     // 由Web SDK在关闭采集或强制登录未identify时跳过分流请求；身份字段仍照常返回，避免未适配该字段的Web
     // SDK拿不到身份而回落自身身份
     GrowingTrackConfiguration *config = GrowingConfigurationManager.sharedInstance.trackConfiguration;
-    BOOL dataCollectionEnabled = config.dataCollectionEnabled && [GrowingForceLogin canSend];
+    BOOL dataCollectionEnabled = config.dataCollectionEnabled && canSend;
     identity[@"dataCollectionEnabled"] = @(dataCollectionEnabled);
 
     NSString *json = [identity growingHelper_jsonString];

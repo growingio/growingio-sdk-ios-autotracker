@@ -283,6 +283,38 @@
     [GrowingForceLogin setup];
 }
 
+- (void)testGetNativeIdentityConcurrentWithIdentifyNeverExposesStaleUnlockedDeviceId {
+    NSString *savedDeviceId = [GrowingPersistenceDataProvider sharedInstance].identifyDeviceId;
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
+    GrowingHybridMockWebView *webView = [self mockWebView];
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0);
+
+    for (NSUInteger i = 0; i < 200; i++) {
+        [[GrowingPersistenceDataProvider sharedInstance] setIdentifyDeviceId:@"stale-visitor"];
+        [GrowingForceLogin setup];
+
+        dispatch_group_t group = dispatch_group_create();
+        dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+        dispatch_group_async(group, queue, ^{
+            dispatch_semaphore_signal(ready);
+            [GrowingForceLogin identify:@"fresh-visitor"];
+        });
+        dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
+
+        [self sendGetNativeIdentityWithCallbackId:@"gio_identify_race" webView:webView];
+        dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+
+        NSDictionary *identity = [self identityFromWebView:webView callbackId:@"gio_identify_race"];
+        if ([identity[@"dataCollectionEnabled"] boolValue]) {
+            XCTAssertEqualObjects(identity[@"deviceId"], @"fresh-visitor");
+        }
+    }
+
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = NO;
+    [[GrowingPersistenceDataProvider sharedInstance] setIdentifyDeviceId:savedDeviceId];
+    [GrowingForceLogin setup];
+}
+
 - (void)testGetNativeIdentityWithLoginUser {
     [[GrowingSession currentSession] setLoginUserId:@"zhangsan" userKey:@"邮箱"];
     GrowingHybridMockWebView *webView = [self mockWebView];
