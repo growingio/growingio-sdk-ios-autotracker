@@ -14,8 +14,27 @@ GrowingIO 专注于零售、电商、保险、酒旅航司、教育、内容社�
 ## SDK 简介
 **GrowingIO Autotracker** 具备自动采集基本的用户行为事件，比如访问和行为数据等。目前支持代码埋点、无埋点、可视化圈选、热图等功能。
 
-## 集成文档
-[如何集成](https://growingio.github.io/growingio-sdk-docs/docs/ios/Introduce)
+## 集成
+
+### Swift Package Manager
+
+在 Xcode 中选择 **File > Add Package Dependencies...**，添加以下仓库地址：
+
+```
+https://github.com/growingio/growingio-sdk-ios-autotracker.git
+```
+
+按需选择 `GrowingAutotracker`（埋点 + 无埋点）或 `GrowingTracker`（纯埋点）product，可选模块对应的 product 请参见 [Package.swift](Package.swift)。
+
+### XCFramework
+
+从 [GitHub Releases](https://github.com/growingio/growingio-sdk-ios-autotracker/releases) 下载对应版本的 XCFramework 压缩包。
+
+### CocoaPods
+
+CocoaPods Trunk 已停止接受新版本，本仓库不再向 CocoaPods 发布新版本。已发布的历史版本不受影响；需要升级的项目请使用 Swift Package Manager 或 XCFramework。
+
+更多集成说明请参见[集成文档](https://growingio.github.io/growingio-sdk-docs/docs/ios/Introduce)。
 
 ## License
 ```

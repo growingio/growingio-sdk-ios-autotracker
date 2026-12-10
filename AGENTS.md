@@ -13,8 +13,9 @@
 
 - 平台：iOS 10+ / macOS 10.12+ / watchOS 7+ / tvOS 12+ / visionOS 1+
 - 主要语言：Objective-C（部分 Swift）
-- 包管理器：CocoaPods、Swift Package Manager（SPM）
+- 分发与集成：Swift Package Manager（SPM）、XCFramework；CocoaPods 仅保留历史版本，不再发布新版本
 - 构建工具：Xcode / xcodebuild
+- 本地开发与测试：Example 使用 CocoaPods 管理本地 SDK 及第三方测试依赖，XCFramework 生成脚本使用 CocoaPods 作为本地构建工具
 - 测试框架：XCTest
 
 ## 模块快速索引
