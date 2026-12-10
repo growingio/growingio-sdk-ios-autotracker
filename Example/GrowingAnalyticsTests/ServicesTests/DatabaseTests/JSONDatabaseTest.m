@@ -23,6 +23,7 @@
 #import "GrowingTrackerCore/Event/GrowingVisitEvent.h"
 #import "GrowingTrackerCore/FileStorage/GrowingFileStorage.h"
 #import "InvocationHelper.h"
+#import "Services/Database/FMDB/GrowingFMDB.h"
 #import "Services/JSON/GrowingEventJSONDatabase.h"
 #import "Services/JSON/GrowingEventJSONPersistence.h"
 
@@ -105,6 +106,20 @@
         // 使用模拟器运行，实测不会因错误/无权限路径导致初始化异常，error 为 nil，不会进到这一步
         XCTAssertNotNil(errorDatabase.lastError);
     }
+}
+
+- (void)testBatchInsertKeepsEarlierRowsOnError {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    GrowingEventJSONDatabase *database = [GrowingEventJSONDatabase databaseWithPath:path error:nil];
+    XCTAssertNotNil(database.db);
+    [database.db inDatabase:^(GrowingFMDatabase *db) {
+        XCTAssertTrue([db executeUpdate:@"CREATE UNIQUE INDEX unique_event_key ON namedcachetable(key)"]);
+    }];
+
+    GrowingEventJSONPersistence *event = self.customEventPersistence;
+    BOOL inserted = [database insertEvents:@[event, event]];
+    XCTAssertFalse(inserted);
+    XCTAssertEqual(database.countOfEvents, 1);
 }
 
 - (void)testDatabaseEventIO {

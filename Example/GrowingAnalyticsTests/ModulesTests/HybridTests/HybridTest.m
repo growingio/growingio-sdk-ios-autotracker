@@ -24,15 +24,17 @@
 #import "GrowingServiceManager.h"
 #import "GrowingTrackerCore/Event/GrowingEventGenerator.h"
 #import "GrowingTrackerCore/Event/Tools/GrowingPersistenceDataProvider.h"
+#import "GrowingTrackerCore/GrowingRealTracker.h"
 #import "GrowingTrackerCore/Helpers/GrowingHelpers.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
+#import "GrowingTrackerCore/Manager/GrowingForceLogin.h"
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Thread/GrowingDispatchManager.h"
 #import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
+#import "MockEventQueue.h"
 #import "Modules/Hybrid/Events/GrowingHybridCustomEvent.h"
 #import "Modules/Hybrid/Events/GrowingHybridPageEvent.h"
 #import "Modules/Hybrid/GrowingHybridBridgeProvider.h"
-#import "MockEventQueue.h"
 #import "Services/Protobuf/GrowingEventProtobufDatabase.h"
 
 @interface GrowingHybridBridgeProvider (XCTest)
@@ -249,9 +251,68 @@
     XCTAssertEqualObjects(identity[@"deviceId"], [GrowingDeviceInfo currentDeviceInfo].deviceIDString);
     XCTAssertNil(identity[@"userId"]);
     XCTAssertNil(identity[@"userKey"]);
-    // isNewDevice 恒返回，不因取值为 NO 而缺省
+    // isNewDevice 恒返回 JSON boolean，不因取值为 NO 而缺省或退化为 0/1
     XCTAssertTrue([identity[@"isNewDevice"] isKindOfClass:NSNumber.class]);
+    XCTAssertEqual(CFGetTypeID((__bridge CFTypeRef)identity[@"isNewDevice"]), CFBooleanGetTypeID());
     XCTAssertEqualObjects(identity[@"isNewDevice"], @([GrowingDeviceInfo currentDeviceInfo].isNewDeviceInFirstSession));
+}
+
+- (void)testGetNativeIdentityWithIdentifiedDeviceId {
+    NSString *savedDeviceId = [GrowingPersistenceDataProvider sharedInstance].identifyDeviceId;
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
+    [GrowingForceLogin setup];
+    GrowingHybridMockWebView *webView = [self mockWebView];
+
+    // 未 identify 期间与关闭采集一致，下发 dataCollectionEnabled = NO 供 Web SDK 跳过分流
+    [self sendGetNativeIdentityWithCallbackId:@"gio_identify_pending" webView:webView];
+    NSDictionary *pendingIdentity = [self identityFromWebView:webView callbackId:@"gio_identify_pending"];
+    XCTAssertEqual(CFGetTypeID((__bridge CFTypeRef)pendingIdentity[@"dataCollectionEnabled"]), CFBooleanGetTypeID());
+    XCTAssertEqualObjects(pendingIdentity[@"dataCollectionEnabled"], @(NO));
+    XCTAssertTrue([webView.lastJavaScript containsString:@"\"dataCollectionEnabled\":false"]);
+
+    [[GrowingRealTracker new] identify:@"hybrid-visitor"];
+    [self sendGetNativeIdentityWithCallbackId:@"gio_identify_1" webView:webView];
+
+    NSDictionary *identity = [self identityFromWebView:webView callbackId:@"gio_identify_1"];
+    XCTAssertEqualObjects(identity[@"deviceId"], @"hybrid-visitor");
+    XCTAssertEqual(CFGetTypeID((__bridge CFTypeRef)identity[@"dataCollectionEnabled"]), CFBooleanGetTypeID());
+    XCTAssertEqualObjects(identity[@"dataCollectionEnabled"], @(YES));
+    XCTAssertTrue([webView.lastJavaScript containsString:@"\"dataCollectionEnabled\":true"]);
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = NO;
+    [[GrowingPersistenceDataProvider sharedInstance] setIdentifyDeviceId:savedDeviceId];
+    [GrowingForceLogin setup];
+}
+
+- (void)testGetNativeIdentityConcurrentWithIdentifyNeverExposesStaleUnlockedDeviceId {
+    NSString *savedDeviceId = [GrowingPersistenceDataProvider sharedInstance].identifyDeviceId;
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = YES;
+    GrowingHybridMockWebView *webView = [self mockWebView];
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0);
+
+    for (NSUInteger i = 0; i < 200; i++) {
+        [[GrowingPersistenceDataProvider sharedInstance] setIdentifyDeviceId:@"stale-visitor"];
+        [GrowingForceLogin setup];
+
+        dispatch_group_t group = dispatch_group_create();
+        dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+        dispatch_group_async(group, queue, ^{
+            dispatch_semaphore_signal(ready);
+            [GrowingForceLogin identify:@"fresh-visitor"];
+        });
+        dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
+
+        [self sendGetNativeIdentityWithCallbackId:@"gio_identify_race" webView:webView];
+        dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+
+        NSDictionary *identity = [self identityFromWebView:webView callbackId:@"gio_identify_race"];
+        if ([identity[@"dataCollectionEnabled"] boolValue]) {
+            XCTAssertEqualObjects(identity[@"deviceId"], @"fresh-visitor");
+        }
+    }
+
+    GrowingConfigurationManager.sharedInstance.trackConfiguration.forceLogin = NO;
+    [[GrowingPersistenceDataProvider sharedInstance] setIdentifyDeviceId:savedDeviceId];
+    [GrowingForceLogin setup];
 }
 
 - (void)testGetNativeIdentityWithLoginUser {
@@ -286,9 +347,11 @@
     [self sendGetNativeIdentityWithCallbackId:@"gio_5_1628650812710" webView:webView];
 
     NSDictionary *identity = [self identityFromWebView:webView callbackId:@"gio_5_1628650812710"];
-    // dataCollectionEnabled 恒返回，Web SDK 据此决定是否跳过自己的分流请求
+    // dataCollectionEnabled 恒返回 JSON boolean（Web SDK 使用 === false 严格判断，不能退化为 0/1）
     XCTAssertTrue([identity[@"dataCollectionEnabled"] isKindOfClass:NSNumber.class]);
+    XCTAssertEqual(CFGetTypeID((__bridge CFTypeRef)identity[@"dataCollectionEnabled"]), CFBooleanGetTypeID());
     XCTAssertEqualObjects(identity[@"dataCollectionEnabled"], @(YES));
+    XCTAssertTrue([webView.lastJavaScript containsString:@"\"dataCollectionEnabled\":true"]);
 }
 
 - (void)testGetNativeIdentityWithDataCollectionDisabled {
@@ -300,7 +363,9 @@
 
     XCTAssertEqual(webView.evaluateCount, 1, @"采集开关关闭时仍需回调，否则 Web 侧会超时回落至自身身份");
     NSDictionary *identity = [self identityFromWebView:webView callbackId:@"gio_6_1628650812710"];
+    XCTAssertEqual(CFGetTypeID((__bridge CFTypeRef)identity[@"dataCollectionEnabled"]), CFBooleanGetTypeID());
     XCTAssertEqualObjects(identity[@"dataCollectionEnabled"], @(NO));
+    XCTAssertTrue([webView.lastJavaScript containsString:@"\"dataCollectionEnabled\":false"]);
     // 身份字段照常下发，未适配该字段的 Web SDK 行为不变，不会退化成按 Web 身份分流
     XCTAssertEqualObjects(identity[@"deviceId"], [GrowingDeviceInfo currentDeviceInfo].deviceIDString);
     XCTAssertEqualObjects(identity[@"userId"], @"zhangsan");

@@ -52,21 +52,14 @@ GrowingService(GrowingPBEventDatabaseService, GrowingEventProtobufDatabase)
         @"createAt INTEGER NOT NULL,"
         @"type TEXT,"
         @"sdkVersion TEXT,"
-        @"policy INTEGER);";
+        @"policy INTEGER,"
+        @"forceLoginPending INTEGER DEFAULT 0 NOT NULL);";
     NSString *sqlCreateIndex = @"CREATE INDEX IF NOT EXISTS namedcachetable_key ON namedcachetable (key);";
     return [self initDB:sqlInit createIndex:sqlCreateIndex];
 }
 
-- (void)enumerateKeysAndValuesUsingBlock:
-    (void (^)(NSString *key, id value, NSString *type, NSUInteger policy, NSString *sdkVersion, BOOL **stop))block {
-    [self enumerateTableUsingBlock:^(GrowingFMResultSet *set, BOOL *s) {
-        NSString *key = [set stringForColumn:@"key"];
-        id value = [set dataForColumn:@"value"];
-        NSString *type = [set stringForColumn:@"type"];
-        NSUInteger policy = [set intForColumn:@"policy"];
-        NSString *sdkVersion = [set stringForColumn:@"sdkVersion"];
-        block(key, value, type, policy, sdkVersion, &s);
-    }];
+- (id)eventDataFromResultSet:(GrowingFMResultSet *)set {
+    return [set dataForColumn:@"value"];
 }
 
 @end

@@ -73,7 +73,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// @param attributes 用户属性信息
 - (void)setLoginUserAttributes:(NSDictionary<NSString *, id> *)attributes;
 
-/// 同步获取设备id，又称为匿名用户id，SDK 自动生成用来定义唯一设备。
+/// 设置访问用户 ID，并解除本次启动的强制登录上传阻塞。
+/// 仅在 forceLogin 开启时生效；每次启动仅首次有效调用生效。
+/// 首次有效调用将访问用户 ID 写入待确认事件，写入完成后开始补发。
+/// 已确认事件在重试和后续启动时使用已写入的访问用户 ID。
+/// @param deviceId 访问用户 ID，不能为空字符串；不去除首尾空白，超过 1000 字符截断
+- (void)identify:(NSString *)deviceId;
+
+/// 同步获取设备id；设置访问用户 ID 后返回该 ID。
 - (NSString *)getDeviceId;
 
 /// 配置忽略追踪的元素类型

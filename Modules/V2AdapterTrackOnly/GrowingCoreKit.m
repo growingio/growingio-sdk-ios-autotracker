@@ -22,6 +22,7 @@
 #import <objc/runtime.h>
 #import "GrowingTrackerCore/GrowingRealTracker.h"
 #import "GrowingTrackerCore/Manager/GrowingConfigurationManager.h"
+#import "GrowingTrackerCore/Manager/GrowingForceLogin.h"
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Thirdparty/Logger/GrowingLogger.h"
 #import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
@@ -34,7 +35,7 @@ static id growing_getTracker(void) {
         return nil;
     }
 
-    return ((id(*)(id, SEL))objc_msgSend)(class, selector);
+    return ((id (*)(id, SEL))objc_msgSend)(class, selector);
 }
 
 @implementation Growing
@@ -46,11 +47,11 @@ static id growing_getTracker(void) {
 }
 
 + (NSString *)getDeviceId {
-    return [GrowingDeviceInfo currentDeviceInfo].deviceIDString;
+    return [GrowingForceLogin currentDeviceId];
 }
 
 + (NSString *)getVisitUserId {
-    return [GrowingDeviceInfo currentDeviceInfo].deviceIDString;
+    return [self getDeviceId];
 }
 
 + (NSString *)getSessionId {

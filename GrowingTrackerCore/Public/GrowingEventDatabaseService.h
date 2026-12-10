@@ -109,6 +109,11 @@ extern NSString *const GrowingEventDatabaseErrorDomain;
 ///                 userInfo:@{NSLocalizedDescriptionKey : @"some message"}]
 - (NSError *)lastError;
 
+@optional
+
+/// 确认待登录事件的设备 ID。持久化成功后返回 YES，失败时由后续发送重试。
+- (BOOL)confirmPendingEventsWithDeviceId:(NSString *)deviceId;
+
 @end
 
 @protocol GrowingPBEventDatabaseService <GrowingEventDatabaseService>
