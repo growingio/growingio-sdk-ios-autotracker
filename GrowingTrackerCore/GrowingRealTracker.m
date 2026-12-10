@@ -41,8 +41,8 @@
 #import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
 #import "GrowingULAppLifecycle.h"
 
-NSString *const GrowingTrackerVersionName = @"4.14.0";
-const int GrowingTrackerVersionCode = 41400;
+NSString *const GrowingTrackerVersionName = @"4.15.0";
+const int GrowingTrackerVersionCode = 41500;
 
 @interface GrowingRealTracker ()
 
