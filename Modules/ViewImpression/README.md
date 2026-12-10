@@ -6,13 +6,9 @@
 
 ## 集成
 
-CocoaPods：
-
-```ruby
-pod 'GrowingAnalytics/ViewImpression'
-```
-
 Swift Package Manager：添加 `GrowingModule_ViewImpression` product。
+
+CocoaPods Trunk 已停止接受新版本，本模块不再提供 CocoaPods 新版本；历史版本仍可沿用原有的 `GrowingAnalytics/ViewImpression` 集成方式。
 
 本模块与 `ImpressionTrack` 互斥。两者同时集成时 ViewImpression 接管，ImpressionTrack 自动禁用并输出错误日志。
 
