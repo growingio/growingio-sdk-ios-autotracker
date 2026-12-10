@@ -188,11 +188,11 @@
 }
 
 - (void)testGetDomTreeTimeout {
-    // 未加载内容、未注入 bridge 的 webView 可能迟迟不回调，必须由超时兜底而非无限自旋。
+    // mock 永不执行 JS 回调，确保覆盖原生超时兜底，而非依赖 WebContent 进程的返回时机。
     // 这里调小超时，避免用例跑满默认的 10s
     CGFloat defaultTimeOut = self.provider.getDomTreeTimeOut;
     self.provider.getDomTreeTimeOut = 0.5f;
-    WKWebView *webView = [[WKWebView alloc] initWithFrame:CGRectZero];
+    GrowingHybridMockWebView *webView = [[GrowingHybridMockWebView alloc] initWithFrame:CGRectZero];
     __block BOOL called = NO;
     __block NSError *resultError = nil;
     NSDate *start = [NSDate date];
