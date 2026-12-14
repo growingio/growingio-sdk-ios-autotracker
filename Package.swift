@@ -42,6 +42,7 @@ let package = Package(
         .Module.apm,
         .Module.abTesting,
         .Module.flutter,
+        .Module.uniApp,
     ],
     dependencies: [
         .package(
@@ -93,6 +94,7 @@ let package = Package(
         .Module.apm,
         .Module.abTesting,
         .Module.flutter,
+        .Module.uniApp,
 
         // MARK: - Services
 
@@ -120,6 +122,7 @@ extension Product {
         static let apm = library(name: .apm, targets: [.apm])
         static let abTesting = library(name: .abTesting, targets: [.abTesting])
         static let flutter = library(name: .flutter, targets: [.flutter])
+        static let uniApp = library(name: .uniApp, targets: [.uniApp])
     }
 }
 
@@ -285,6 +288,12 @@ extension Target {
                                     path: .Path.flutter,
                                     publicHeadersPath: ".",
                                     cSettings: [.hspFor(.Path.flutter)])
+
+        static let uniApp = target(name: .uniApp,
+                                   dependencies: [.Core.trackerCore],
+                                   path: .Path.uniApp,
+                                   publicHeadersPath: .Path.publicHeaders,
+                                   cSettings: [.hspFor(.Path.uniApp)])
     }
 
     enum Service {
@@ -424,6 +433,7 @@ extension String {
     static let apm = "GrowingModule_APM"
     static let abTesting = "GrowingModule_ABTesting"
     static let flutter = "GrowingModule_Flutter"
+    static let uniApp = "GrowingModule_UniApp"
 
     // Services
     static let database = "GrowingService_Database"
@@ -465,6 +475,7 @@ extension String {
         static let abTesting = "Modules/ABTesting"
         static let coreServices = "Modules/DefaultServices"
         static let flutter = "Modules/Flutter"
+        static let uniApp = "Modules/UniApp"
 
         // Services
         static let database = "Services/Database"
