@@ -173,7 +173,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
                   allowIdentityWrite:(BOOL)allowIdentityWrite {
     GrowingTrackConfiguration *trackConfiguration = GrowingConfigurationManager.sharedInstance.trackConfiguration;
     GrowingSession *session = [GrowingSession currentSession];
-    if (!trackConfiguration || !trackConfiguration.dataCollectionEnabled || !session || session.sessionId.length == 0) {
+    if (!trackConfiguration || !trackConfiguration.dataCollectionEnabled || !session) {
         GIOLogDebug(@"UniMP event dropped because SDK is uninitialized or dataCollectionEnabled is NO");
         return;
     }
@@ -297,9 +297,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
     }
 
     NSString *protocolType = [self nonEmptyStringFromObject:dict[@"protocolType"]];
-    if (protocolType.length > 0) {
-        builder = builder.setProtocolType(protocolType);
-    }
+    builder = builder.setProtocolType(protocolType.length > 0 ? protocolType : @"unimp");
 
     NSDictionary<NSString *, NSString *> *attributes = [self safeAttributesFromObject:dict[@"attributes"]];
     if (attributes.count > 0) {
@@ -510,7 +508,11 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         if ([value isKindOfClass:[NSString class]]) {
             safeAttributes[(NSString *)key] = (NSString *)value;
         } else if ([value isKindOfClass:[NSNumber class]]) {
-            safeAttributes[(NSString *)key] = [(NSNumber *)value stringValue];
+            if (CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) {
+                safeAttributes[(NSString *)key] = ((NSNumber *)value).boolValue ? @"true" : @"false";
+            } else {
+                safeAttributes[(NSString *)key] = [(NSNumber *)value stringValue];
+            }
         }
     }
     return safeAttributes.count > 0 ? [safeAttributes copy] : nil;

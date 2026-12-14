@@ -791,6 +791,47 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
     XCTAssertEqualObjects(event.attributes[@"from"], @"uniapp");
 }
 
+- (void)testDefaultProtocolTypeAndBooleanAttributes {
+    [[GrowingUniAppPlugin sharedInstance] configureWithPermissions:@{kTestAppId: @YES}];
+
+    NSDictionary *pageEnvelope = @{
+        @"messageType": @"dispatchEvent",
+        @"data": @{
+            @"eventType": @"PAGE",
+            @"timestamp": @1700000009001LL,
+            @"path": @"/pages/default-proto/index",
+        },
+    };
+    NSDictionary *customEnvelope = @{
+        @"messageType": @"dispatchEvent",
+        @"data": @{
+            @"eventType": @"CUSTOM",
+            @"timestamp": @1700000009002LL,
+            @"eventName": @"bool_attr_event",
+            @"attributes": @{
+                @"vip": @YES,
+                @"trial": @NO,
+                @"count": @3,
+            },
+        },
+    };
+
+    [[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId event:kTestBridgeEvent data:pageEnvelope];
+    [[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId event:kTestBridgeEvent data:customEnvelope];
+    [self drainGrowingThread];
+
+    NSArray<GrowingBaseEvent *> *pages = [MockEventQueue.sharedQueue eventsFor:GrowingEventTypePage];
+    XCTAssertEqual(pages.count, 1);
+    XCTAssertEqualObjects(pages.firstObject.toDictionary[@"protocolType"], @"unimp");
+
+    NSArray<GrowingBaseEvent *> *customs = [MockEventQueue.sharedQueue eventsFor:GrowingEventTypeCustom];
+    XCTAssertEqual(customs.count, 1);
+    NSDictionary *attrs = customs.firstObject.toDictionary[@"attributes"];
+    XCTAssertEqualObjects(attrs[@"vip"], @"true");
+    XCTAssertEqualObjects(attrs[@"trial"], @"false");
+    XCTAssertEqualObjects(attrs[@"count"], @"3");
+}
+
 @end
 
 #pragma clang diagnostic pop
