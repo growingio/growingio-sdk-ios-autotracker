@@ -74,6 +74,7 @@
 		04F675662628293800077374 /* AdSupport.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 04F675652628293800077374 /* AdSupport.framework */; };
 		120FB2B6A8F0E9061D272600 /* ViewImpressionDemoTest.m in Sources */ = {isa = PBXBuildFile; fileRef = FAE84ECA6881B839986819FB /* ViewImpressionDemoTest.m */; };
 		160E060637FC5E1B10A2B058 /* ViewImpressionMarkTests.m in Sources */ = {isa = PBXBuildFile; fileRef = B369083A864FFDAAF03C2131 /* ViewImpressionMarkTests.m */; };
+		A1B2C3D42600000100AA0001 /* GrowingUniAppPluginTest.m in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42600000200AA0002 /* GrowingUniAppPluginTest.m */; };
 		33A0F692F1D1738D6854E19A /* Pods_HostApplicationTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 42F5EA0EFE2552358C35A0F5 /* Pods_HostApplicationTests.framework */; };
 		3406842B2A668EB700E25216 /* A3PageEventsTest.m in Sources */ = {isa = PBXBuildFile; fileRef = 3406842A2A668EB700E25216 /* A3PageEventsTest.m */; };
 		3412DDDF2B844D3000F2EA48 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3412DDDE2B844D3000F2EA48 /* AppDelegate.swift */; };
@@ -547,6 +548,7 @@
 		A18371AAE22F07BC4AA5967D /* Pods-ABTestingTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-ABTestingTests.debug.xcconfig"; path = "../Example/Pods/Target Support Files/Pods-ABTestingTests/Pods-ABTestingTests.debug.xcconfig"; sourceTree = "<group>"; };
 		B2DC29AD1846CC827998F01D /* Pods-ProtobufTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-ProtobufTests.debug.xcconfig"; path = "../Example/Pods/Target Support Files/Pods-ProtobufTests/Pods-ProtobufTests.debug.xcconfig"; sourceTree = "<group>"; };
 		B369083A864FFDAAF03C2131 /* ViewImpressionMarkTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = ViewImpressionMarkTests.m; sourceTree = "<group>"; };
+		A1B2C3D42600000200AA0002 /* GrowingUniAppPluginTest.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = GrowingUniAppPluginTest.m; sourceTree = "<group>"; };
 		BBC64B438435E91D8D408C70 /* Pods-Example-macOS.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Example-macOS.debug.xcconfig"; path = "../Example/Pods/Target Support Files/Pods-Example-macOS/Pods-Example-macOS.debug.xcconfig"; sourceTree = "<group>"; };
 		BDF26A896226E51F6DD6DA0E /* Pods_ShareExtension.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_ShareExtension.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		C1A178DA1745A23701017EFC /* Pods-Example-visionOS.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Example-visionOS.debug.xcconfig"; path = "../Example/Pods/Target Support Files/Pods-Example-visionOS/Pods-Example-visionOS.debug.xcconfig"; sourceTree = "<group>"; };
@@ -706,6 +708,14 @@
 				443B0F9847E049C881BF0F9E /* ViewImpressionConfigTests.m */,
 			);
 			path = ViewImpressionTests;
+			sourceTree = "<group>";
+		};
+		A1B2C3D42600000300AA0003 /* UniAppTests */ = {
+			isa = PBXGroup;
+			children = (
+				A1B2C3D42600000200AA0002 /* GrowingUniAppPluginTest.m */,
+			);
+			path = UniAppTests;
 			sourceTree = "<group>";
 		};
 		046530BA24DD4271002D254C /* Example */ = {
@@ -1175,6 +1185,7 @@
 				34BA7B30277C63D00030AC21 /* ProtobufTests */,
 				34BA7B43277D91720030AC21 /* WebCircleTests */,
 				012BE8B25B9109E45683BE37 /* ViewImpressionTests */,
+				A1B2C3D42600000300AA0003 /* UniAppTests */,
 			);
 			path = ModulesTests;
 			sourceTree = "<group>";
@@ -2887,6 +2898,7 @@
 				55180A230E0D31C038F9DF88 /* ViewImpressionLifecycleTests.m in Sources */,
 				AB790BEC034B879D8B0A062F /* ViewImpressionCoexistenceTests.m in Sources */,
 				8D06B2507E954DBD380D6497 /* ViewImpressionConfigTests.m in Sources */,
+				A1B2C3D42600000100AA0001 /* GrowingUniAppPluginTest.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

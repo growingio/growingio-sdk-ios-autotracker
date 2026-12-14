@@ -26,6 +26,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (instancetype)sharedInstance;
 
+- (void)configureWithPermissions:(NSDictionary<NSString *, NSNumber *> *_Nullable)permissions;
+- (void)onUniMPEvent:(NSString *)appId event:(NSString *)event data:(id _Nullable)data;
+
+// 保留向后兼容
 - (void)trackPageEvent:(NSString *)pageName attributes:(NSDictionary<NSString *, NSString *> *_Nullable)attributes;
 
 @end

@@ -43,6 +43,7 @@ target 'GrowingAnalyticsTests' do
   pod 'GrowingAnalytics/Tracker', :path => '../'
   pod 'GrowingAnalytics/ImpressionTrack', :path => '../'
   pod 'GrowingAnalytics/ViewImpression', :path => '../'
+  pod 'GrowingAnalytics/UniApp', :path => '../'
 end
 
 target 'GrowingAnalyticsStartTests' do
@@ -52,6 +53,7 @@ target 'GrowingAnalyticsStartTests' do
   pod 'GrowingAnalytics/Tracker', :path => '../'
   pod 'GrowingAnalytics/ImpressionTrack', :path => '../'
   pod 'GrowingAnalytics/ViewImpression', :path => '../'
+  pod 'GrowingAnalytics/UniApp', :path => '../'
 end
 
 target 'HostApplicationTests' do
@@ -61,6 +63,7 @@ target 'HostApplicationTests' do
   pod 'GrowingAnalytics/Tracker', :path => '../'
   pod 'GrowingAnalytics/ImpressionTrack', :path => '../'
   pod 'GrowingAnalytics/ViewImpression', :path => '../'
+  pod 'GrowingAnalytics/UniApp', :path => '../'
   pod 'KIF', :configurations => ['Debug']
 end
 
@@ -71,6 +74,7 @@ target 'ProtobufTests' do
   pod 'GrowingAnalytics/Tracker', :path => '../'
   pod 'GrowingAnalytics/ImpressionTrack', :path => '../'
   pod 'GrowingAnalytics/ViewImpression', :path => '../'
+  pod 'GrowingAnalytics/UniApp', :path => '../'
 end
 
 target 'AdvertisingTests' do
