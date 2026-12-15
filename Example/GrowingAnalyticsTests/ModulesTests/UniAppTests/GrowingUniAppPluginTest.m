@@ -867,6 +867,63 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
     XCTAssertEqualObjects(attrs[@"count"], @"3");
 }
 
+- (void)testBoundaryFieldsAndInvalidTimestampFallback {
+    [[GrowingUniAppPlugin sharedInstance] configureWithPermissions:@{kTestAppId: @NO}];
+
+    // 1. PAGE: protocolType 为空串时回退为 "unimp"，负数 timestamp 回退当前时间
+    NSDictionary *pageEnvelope = @{
+        @"messageType": @"dispatchEvent",
+        @"data": @{
+            @"eventType": @"PAGE",
+            @"timestamp": @(-1),
+            @"path": @"/pages/empty-proto/index",
+            @"protocolType": @"",
+        },
+    };
+
+    // 2. CUSTOM: referralPage 为空串时不写入，非数字字符串 timestamp 回退当前时间
+    NSDictionary *customEnvelope = @{
+        @"messageType": @"dispatchEvent",
+        @"data": @{
+            @"eventType": @"CUSTOM",
+            @"timestamp": @"abc",
+            @"eventName": @"empty_referral_event",
+            @"referralPage": @"",
+        },
+    };
+
+    // 3. VIEW_CLICK: index 为 0 时不写入
+    NSDictionary *clickEnvelope = @{
+        @"messageType": @"dispatchEvent",
+        @"data": @{
+            @"eventType": @"VIEW_CLICK",
+            @"timestamp": @1700000009100LL,
+            @"path": @"/pages/click/index",
+            @"xpath": @"/view[0]/btn[0]",
+            @"index": @0,
+        },
+    };
+
+    [[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId event:kTestBridgeEvent data:pageEnvelope];
+    [[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId event:kTestBridgeEvent data:customEnvelope];
+    [[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId event:kTestBridgeEvent data:clickEnvelope];
+    [self drainGrowingThread];
+
+    NSArray<GrowingBaseEvent *> *pages = [MockEventQueue.sharedQueue eventsFor:GrowingEventTypePage];
+    XCTAssertEqual(pages.count, 1);
+    XCTAssertEqualObjects(pages.firstObject.toDictionary[@"protocolType"], @"unimp");
+    XCTAssertGreaterThan(pages.firstObject.timestamp, 1000000000000LL);
+
+    NSArray<GrowingBaseEvent *> *customs = [MockEventQueue.sharedQueue eventsFor:GrowingEventTypeCustom];
+    XCTAssertEqual(customs.count, 1);
+    XCTAssertNil(customs.firstObject.toDictionary[@"referralPage"]);
+    XCTAssertGreaterThan(customs.firstObject.timestamp, 1000000000000LL);
+
+    NSArray<GrowingBaseEvent *> *clicks = [MockEventQueue.sharedQueue eventsFor:GrowingEventTypeViewClick];
+    XCTAssertEqual(clicks.count, 1);
+    XCTAssertNil(clicks.firstObject.toDictionary[@"index"]);
+}
+
 @end
 
 #pragma clang diagnostic pop

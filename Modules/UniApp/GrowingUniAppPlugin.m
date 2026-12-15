@@ -172,9 +172,13 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
                                appId:(NSString *)appId
                   allowIdentityWrite:(BOOL)allowIdentityWrite {
     GrowingTrackConfiguration *trackConfiguration = GrowingConfigurationManager.sharedInstance.trackConfiguration;
-    GrowingSession *session = [GrowingSession currentSession];
-    if (!trackConfiguration || !session) {
+    if (!trackConfiguration) {
         GIOLogDebug(@"UniMP message dropped because SDK is uninitialized");
+        return;
+    }
+    GrowingSession *session = [GrowingSession currentSession];
+    if (!session) {
+        GIOLogDebug(@"UniMP message dropped because SDK session is uninitialized");
         return;
     }
 
