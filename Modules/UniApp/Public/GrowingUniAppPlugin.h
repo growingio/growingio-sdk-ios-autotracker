@@ -36,13 +36,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 接收来自 DCUniMPSDK 的小程序事件回调。
 /// 宿主需在 DCUniMPSDKEngineDelegate 的 `-onUniMPEventReceive:event:data:callback:` 中转发调用此方法。
-/// @param appId 宿主回调提供的可信小程序 appId（用于白名单校验及非用户属性事件的 domain 覆写）。
+/// @param appId 宿主回调提供的可信小程序 appId，用于白名单校验及全部桥接事件的 domain 覆写。
 /// @param event 桥接事件名，仅处理 `"__gio_unimp_bridge__"`，其余事件会被静默忽略。
 /// @param data 桥接消息载荷（支持 NSDictionary 或 JSON NSString）。
 - (void)onUniMPEvent:(NSString *)appId event:(NSString *)event data:(id _Nullable)data;
 
-/// 历史兼容接口：手动上报 UniApp 页面事件（不走 UniMP 白名单校验）。
-/// 新接入 UniMP 小程序请改用 `configureWithPermissions:` 与 `onUniMPEvent:event:data:`。
+/// 直接以 UniApp 场景手动上报页面事件（不经过 UniMP 白名单校验）。
 - (void)trackPageEvent:(NSString *)pageName attributes:(NSDictionary<NSString *, NSString *> *_Nullable)attributes;
 
 @end

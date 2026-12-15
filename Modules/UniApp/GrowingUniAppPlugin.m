@@ -89,6 +89,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
 #pragma mark - UniMP Bridge Public API
 
 - (void)configureWithPermissions:(NSDictionary<NSString *, NSNumber *> *_Nullable)permissions {
+    // 在锁外完成白名单清洗与不可变拷贝，仅保留非空字符串 key 和布尔化的 NSNumber 权限值
     NSDictionary<NSString *, NSNumber *> *sanitized = @{};
     if ([permissions isKindOfClass:[NSDictionary class]] && permissions.count > 0) {
         NSMutableDictionary<NSString *, NSNumber *> *copy = [NSMutableDictionary dictionaryWithCapacity:permissions.count];
@@ -108,6 +109,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
 }
 
 - (void)onUniMPEvent:(NSString *)appId event:(NSString *)event data:(id _Nullable)data {
+    // 1. 校验桥接事件名、appId 与顶层载荷类型（仅接受 NSString 或 NSDictionary）
     if (![event isKindOfClass:[NSString class]] || ![event isEqualToString:kGrowingUniMPBridgeEventName]) {
         return;
     }
@@ -118,6 +120,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         return;
     }
 
+    // 2. 加锁读取白名单权限；未配置的 appId 直接丢弃
     NSString *trustedAppId = [appId copy];
     NSNumber *permission = nil;
     GROWING_LOCK(_permissionsLock);
@@ -129,6 +132,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         return;
     }
 
+    // 3. 在调用线程深拷贝载荷为不可变快照，再异步投递到 Growing 线程处理
     BOOL allowIdentityWrite = permission.boolValue;
     id payloadSnapshot = [self snapshotPayload:data depth:0];
     if (!payloadSnapshot) {
@@ -142,7 +146,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
     }];
 }
 
-#pragma mark - Legacy Autotrack Event
+#pragma mark - Direct Page Event
 
 - (void)trackPageEvent:(NSString *)pageName attributes:(NSDictionary<NSString *, NSString *> *_Nullable)attributes {
     if (!pageName || ![pageName isKindOfClass:[NSString class]] || pageName.length == 0) {
@@ -192,6 +196,8 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         return;
     }
 
+    // 按消息类型分发：事件上报在 handleDispatchEventData 中检查 dataCollectionEnabled；
+    // 身份操作仅受 allowIdentityWrite 权限控制，不受停采开关阻塞
     id messageData = envelope[kGrowingUniMPMessageDataKey];
 
     if ([messageType isEqualToString:kGrowingUniMPMessageTypeDispatchEvent]) {
@@ -219,6 +225,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         if (userId.length == 0) {
             return;
         }
+        // userKey 缺省或为空串时传 nil，通知 session 清除原有 userKey
         NSString *userKey = [self nonEmptyStringFromObject:identityDict[@"userKey"]];
         [session setLoginUserId:userId userKey:userKey];
     } else if ([messageType isEqualToString:kGrowingUniMPMessageTypeClearNativeUserId]) {
@@ -239,8 +246,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         return;
     }
 
-    // 与 Hybrid 桥接保持一致，此处不校验 session.state == GrowingSessionStateActive，
-    // 避免 iOS 系统权限弹窗、下拉通知栏等 Inactive 状态下误丢小程序事件。
+    // 不校验 session 活跃态，避免系统权限弹窗或下拉通知栏等 Inactive 状态下丢弃小程序事件。
     NSDictionary *eventDict = [self dictionaryFromObject:messageData];
     if (!eventDict) {
         return;
@@ -278,7 +284,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         builder = builder.setTimestamp(timestamp);
     }
 
-    // 所有 5 类 UniMP 事件（含 LOGIN_USER_ATTRIBUTES）统一以宿主回调提供的可信 appId 覆写 domain
+    // 所有 UniMP 事件统一以宿主回调提供的可信 appId 覆写 domain，并标记为 UniApp 场景。
     builder = builder.setDomain(appId);
     builder = builder.setScene(GrowingEventSceneUniApp);
     [[GrowingEventManager sharedInstance] postEventBuilder:builder];
@@ -376,6 +382,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         builder = builder.setXcontent(xcontent);
     }
 
+    // index（正整数）与 hyperlink 仅属于点击事件（VIEW_CLICK）
     if ([eventType isEqualToString:GrowingEventTypeViewClick]) {
         int index = [self parseIndexFromDict:dict];
         if (index > 0) {
@@ -406,6 +413,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
 
 #pragma mark - Parsing Helpers
 
+/// 递归深拷贝载荷为不可变基础对象（最大深度 kGrowingUniMPMaxSnapshotDepth），确保跨线程安全。
 - (nullable id)snapshotPayload:(id)value depth:(NSUInteger)depth {
     if (!value || depth > kGrowingUniMPMaxSnapshotDepth) {
         return nil;
@@ -476,6 +484,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
     return nil;
 }
 
+/// 判断是否为数值型 NSNumber，排除 CFBoolean（YES/NO）避免误当作时间戳或下标。
 - (BOOL)isNumericNumber:(id)obj {
     if (![obj isKindOfClass:[NSNumber class]]) {
         return NO;
@@ -509,6 +518,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
     return -1;
 }
 
+/// 提取合法自定义属性并统一转为字符串：布尔值格式化为 "true"/"false"，数值转字符串，忽略空值与嵌套对象。
 - (nullable NSDictionary<NSString *, NSString *> *)safeAttributesFromObject:(id)obj {
     if (![obj isKindOfClass:[NSDictionary class]]) {
         return nil;

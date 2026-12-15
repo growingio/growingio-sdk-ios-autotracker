@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class GrowingUniAppCustomBuilder;
 
+/// UniMP 桥接自定义事件，扩展页面 query 字段。
 @interface GrowingUniAppCustomEvent : GrowingCustomEvent
 
 @property (nonatomic, copy, readonly, nullable) NSString *query;

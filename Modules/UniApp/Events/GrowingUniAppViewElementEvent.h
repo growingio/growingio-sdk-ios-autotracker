@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class GrowingUniAppViewElementBuilder;
 
+/// UniMP 桥接元素交互事件（VIEW_CLICK / VIEW_CHANGE），扩展 hyperlink 与 query 字段。
 @interface GrowingUniAppViewElementEvent : GrowingViewElementEvent
 
 @property (nonatomic, copy, readonly, nullable) NSString *hyperlink;

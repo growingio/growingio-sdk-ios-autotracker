@@ -806,10 +806,10 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
     XCTAssertEqual(pbList.valuesArray_Count, 5);
 }
 
-#pragma mark - Legacy API Compatibility
+#pragma mark - Direct Page Event
 
 - (void)testLegacyTrackPageEventBackwardCompatibility {
-    // 未配置 UniMP 白名单时，旧 API trackPageEvent:attributes: 仍应保持原有行为
+    // 未配置 UniMP 白名单时，trackPageEvent:attributes: 直接按 UniApp 场景上报页面事件
     [[GrowingUniAppPlugin sharedInstance] configureWithPermissions:nil];
     [[GrowingUniAppPlugin sharedInstance] trackPageEvent:@"/legacy/page" attributes:@{@"from": @"uniapp"}];
     [self drainGrowingThread];

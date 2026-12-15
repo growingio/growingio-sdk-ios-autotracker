@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class GrowingUniAppPageBuilder;
 
+/// UniMP 桥接页面事件，扩展 protocolType 与 query 字段。
 @interface GrowingUniAppPageEvent : GrowingPageEvent
 
 @property (nonatomic, copy, readonly, nullable) NSString *protocolType;
