@@ -252,7 +252,6 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
     }
 
     GrowingBaseBuilder *builder = nil;
-    BOOL shouldOverrideDomain = YES;
 
     if ([eventType isEqualToString:GrowingEventTypePage]) {
         builder = [self pageBuilderFromDict:eventDict];
@@ -268,8 +267,6 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
             return;
         }
         builder = [self loginUserAttributesBuilderFromDict:eventDict];
-        // LOGIN_USER_ATTRIBUTES 属于用户级数据，与 Hybrid 保持一致使用宿主 bundleID，不覆写 domain
-        shouldOverrideDomain = NO;
     }
 
     if (!builder) {
@@ -281,10 +278,8 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         builder = builder.setTimestamp(timestamp);
     }
 
-    if (shouldOverrideDomain) {
-        // 强制以宿主回调提供的可信 appId 覆写 domain
-        builder = builder.setDomain(appId);
-    }
+    // 所有 5 类 UniMP 事件（含 LOGIN_USER_ATTRIBUTES）统一以宿主回调提供的可信 appId 覆写 domain
+    builder = builder.setDomain(appId);
     builder = builder.setScene(GrowingEventSceneUniApp);
     [[GrowingEventManager sharedInstance] postEventBuilder:builder];
 }

@@ -29,7 +29,6 @@
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Public/GrowingTrackConfiguration.h"
 #import "GrowingTrackerCore/Thread/GrowingDispatchManager.h"
-#import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
 #import "MockEventQueue.h"
 #import "Modules/UniApp/Public/GrowingUniAppPlugin.h"
 #import "Services/JSON/GrowingEventJSONPersistence.h"
@@ -422,7 +421,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
     XCTAssertEqualObjects([GrowingSession currentSession].loginUserId, @"user-456");
     XCTAssertNil([GrowingSession currentSession].loginUserKey);
 
-    // 4. LOGIN_USER_ATTRIBUTES 允许写入，保留宿主 bundleID 作为 domain（不被 spoofed.domain 或 appId 覆写）
+    // 4. LOGIN_USER_ATTRIBUTES 允许写入，且 domain 统一覆写为可信小程序 appId
     long long attrTs = 1700000005000LL;
     NSString *userAttrsPayload = [self dispatchEventEnvelopeWithEventDict:@{
         @"eventType": @"LOGIN_USER_ATTRIBUTES",
@@ -438,7 +437,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
     XCTAssertEqual(attrEvents.count, 1);
     GrowingBaseEvent *attrEvent = attrEvents.firstObject;
     XCTAssertEqual(attrEvent.scene, GrowingEventSceneUniApp);
-    XCTAssertEqualObjects(attrEvent.domain, [GrowingDeviceInfo currentDeviceInfo].bundleID);
+    XCTAssertEqualObjects(attrEvent.domain, kTestAppId);
     XCTAssertEqual(attrEvent.timestamp, attrTs);
     XCTAssertEqualObjects(attrEvent.attributes[@"tier"], @"vip");
     XCTAssertEqualObjects(attrEvent.attributes[@"level"], @"5");
@@ -725,14 +724,11 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
 
     NSMutableArray<GrowingEventJSONPersistence *> *jsonPersistences = [NSMutableArray array];
     NSMutableArray<GrowingEventProtobufPersistence *> *pbPersistences = [NSMutableArray array];
-    NSString *hostBundleID = [GrowingDeviceInfo currentDeviceInfo].bundleID;
 
     for (GrowingBaseEvent *event in captured) {
         XCTAssertNotNil(event);
         XCTAssertEqual(event.scene, GrowingEventSceneUniApp);
-        NSString *expectedDomain =
-            [event.eventType isEqualToString:GrowingEventTypeLoginUserAttributes] ? hostBundleID : kTestAppId;
-        XCTAssertEqualObjects(event.domain, expectedDomain);
+        XCTAssertEqualObjects(event.domain, kTestAppId);
 
         // JSON 持久化与反序列化
         GrowingEventJSONPersistence *jsonPersistence =
@@ -740,7 +736,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
         XCTAssertNotNil(jsonPersistence.data);
         NSDictionary *jsonObject = jsonPersistence.toJSONObject;
         XCTAssertTrue([jsonObject isKindOfClass:[NSDictionary class]]);
-        XCTAssertEqualObjects(jsonObject[@"domain"], expectedDomain);
+        XCTAssertEqualObjects(jsonObject[@"domain"], kTestAppId);
         XCTAssertEqualObjects(jsonObject[@"eventType"], event.eventType);
         XCTAssertNil(jsonObject[@"pageShowTimestamp"]);
         [jsonPersistences addObject:jsonPersistence];
@@ -753,7 +749,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
         GrowingPBEventV3Dto *dto = [GrowingPBEventV3Dto parseFromData:pbPersistence.data error:&pbError];
         XCTAssertNil(pbError);
         XCTAssertNotNil(dto);
-        XCTAssertEqualObjects(dto.domain, expectedDomain);
+        XCTAssertEqualObjects(dto.domain, kTestAppId);
         XCTAssertEqual(dto.timestamp, event.timestamp);
         [pbPersistences addObject:pbPersistence];
     }
