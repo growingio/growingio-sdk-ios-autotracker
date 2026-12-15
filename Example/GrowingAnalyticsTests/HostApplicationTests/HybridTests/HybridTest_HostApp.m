@@ -122,6 +122,7 @@ static NSTimeInterval const kJavaScriptEvaluationTimeout = 5;
     XCTAssertTrue([ManualTrackHelper loginUserAttributesEventCheck:dic]);
     XCTAssertTrue([ManualTrackHelper contextOptionalPropertyCheck:dic]);
 
+    XCTAssertEqualObjects(dic[@"domain"], @"test-browser.growingio.com");
     XCTAssertEqualObjects(dic[@"attributes"][@"key1"], @"value1");
     XCTAssertEqualObjects(dic[@"attributes"][@"key2"], @"value2");
 }
