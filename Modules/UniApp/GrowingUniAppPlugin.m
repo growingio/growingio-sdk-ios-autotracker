@@ -173,8 +173,8 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
                   allowIdentityWrite:(BOOL)allowIdentityWrite {
     GrowingTrackConfiguration *trackConfiguration = GrowingConfigurationManager.sharedInstance.trackConfiguration;
     GrowingSession *session = [GrowingSession currentSession];
-    if (!trackConfiguration || !trackConfiguration.dataCollectionEnabled || !session) {
-        GIOLogDebug(@"UniMP event dropped because SDK is uninitialized or dataCollectionEnabled is NO");
+    if (!trackConfiguration || !session) {
+        GIOLogDebug(@"UniMP message dropped because SDK is uninitialized");
         return;
     }
 
@@ -229,6 +229,14 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
 - (void)handleDispatchEventData:(id)messageData
                           appId:(NSString *)appId
              allowIdentityWrite:(BOOL)allowIdentityWrite {
+    GrowingTrackConfiguration *trackConfiguration = GrowingConfigurationManager.sharedInstance.trackConfiguration;
+    if (!trackConfiguration || !trackConfiguration.dataCollectionEnabled) {
+        GIOLogDebug(@"UniMP event dropped because dataCollectionEnabled is NO");
+        return;
+    }
+
+    // 与 Hybrid 桥接保持一致，此处不校验 session.state == GrowingSessionStateActive，
+    // 避免 iOS 系统权限弹窗、下拉通知栏等 Inactive 状态下误丢小程序事件。
     NSDictionary *eventDict = [self dictionaryFromObject:messageData];
     if (!eventDict) {
         return;
@@ -240,6 +248,7 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
     }
 
     GrowingBaseBuilder *builder = nil;
+    BOOL shouldOverrideDomain = YES;
 
     if ([eventType isEqualToString:GrowingEventTypePage]) {
         builder = [self pageBuilderFromDict:eventDict];
@@ -255,6 +264,8 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
             return;
         }
         builder = [self loginUserAttributesBuilderFromDict:eventDict];
+        // LOGIN_USER_ATTRIBUTES 属于用户级数据，与 Hybrid 保持一致使用宿主 bundleID，不覆写 domain
+        shouldOverrideDomain = NO;
     }
 
     if (!builder) {
@@ -266,8 +277,11 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
         builder = builder.setTimestamp(timestamp);
     }
 
-    // 强制以宿主回调提供的可信 appId 覆写 domain，并标记为 UniApp 场景
-    builder = builder.setDomain(appId).setScene(GrowingEventSceneUniApp);
+    if (shouldOverrideDomain) {
+        // 强制以宿主回调提供的可信 appId 覆写 domain
+        builder = builder.setDomain(appId);
+    }
+    builder = builder.setScene(GrowingEventSceneUniApp);
     [[GrowingEventManager sharedInstance] postEventBuilder:builder];
 }
 
@@ -318,6 +332,11 @@ static NSUInteger const kGrowingUniMPMaxSnapshotDepth = 8;
     NSString *path = [self nonEmptyStringFromObject:dict[@"path"]];
     if (path.length > 0) {
         builder = builder.setPath(path);
+    }
+
+    NSString *referralPage = [self nonEmptyStringFromObject:dict[@"referralPage"]];
+    if (referralPage.length > 0) {
+        builder = builder.setReferralPage(referralPage);
     }
 
     NSString *query = [self nonEmptyStringFromObject:dict[@"query"]];

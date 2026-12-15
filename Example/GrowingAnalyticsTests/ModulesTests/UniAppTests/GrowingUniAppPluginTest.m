@@ -29,6 +29,7 @@
 #import "GrowingTrackerCore/Manager/GrowingSession.h"
 #import "GrowingTrackerCore/Public/GrowingTrackConfiguration.h"
 #import "GrowingTrackerCore/Thread/GrowingDispatchManager.h"
+#import "GrowingTrackerCore/Utils/GrowingDeviceInfo.h"
 #import "MockEventQueue.h"
 #import "Modules/UniApp/Public/GrowingUniAppPlugin.h"
 #import "Services/JSON/GrowingEventJSONPersistence.h"
@@ -242,6 +243,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
         @"domain": @"spoofed.domain",
         @"eventName": @"add_to_cart",
         @"path": @"/pages/detail/index",
+        @"referralPage": @"/pages/list/index",
         @"query": @"sku=100",
         @"attributes": @{@"price": @"99", @"count": @2},
     }];
@@ -270,6 +272,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
     NSDictionary *firstDict = first.toDictionary;
     XCTAssertEqualObjects(firstDict[@"eventName"], @"add_to_cart");
     XCTAssertEqualObjects(firstDict[@"path"], @"/pages/detail/index");
+    XCTAssertEqualObjects(firstDict[@"referralPage"], @"/pages/list/index");
     XCTAssertEqualObjects(firstDict[@"query"], @"sku=100");
     XCTAssertEqualObjects(firstDict[@"attributes"][@"price"], @"99");
     XCTAssertEqualObjects(firstDict[@"attributes"][@"count"], @"2");
@@ -419,7 +422,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
     XCTAssertEqualObjects([GrowingSession currentSession].loginUserId, @"user-456");
     XCTAssertNil([GrowingSession currentSession].loginUserKey);
 
-    // 4. LOGIN_USER_ATTRIBUTES 允许写入且覆写 domain / scene
+    // 4. LOGIN_USER_ATTRIBUTES 允许写入，保留宿主 bundleID 作为 domain（不被 spoofed.domain 或 appId 覆写）
     long long attrTs = 1700000005000LL;
     NSString *userAttrsPayload = [self dispatchEventEnvelopeWithEventDict:@{
         @"eventType": @"LOGIN_USER_ATTRIBUTES",
@@ -435,7 +438,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
     XCTAssertEqual(attrEvents.count, 1);
     GrowingBaseEvent *attrEvent = attrEvents.firstObject;
     XCTAssertEqual(attrEvent.scene, GrowingEventSceneUniApp);
-    XCTAssertEqualObjects(attrEvent.domain, kTestAppId);
+    XCTAssertEqualObjects(attrEvent.domain, [GrowingDeviceInfo currentDeviceInfo].bundleID);
     XCTAssertEqual(attrEvent.timestamp, attrTs);
     XCTAssertEqualObjects(attrEvent.attributes[@"tier"], @"vip");
     XCTAssertEqualObjects(attrEvent.attributes[@"level"], @"5");
@@ -529,29 +532,56 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
         @"timestamp": @1700000007000LL,
         @"path": @"/pages/blocked/index",
     }];
-    NSString *uidPayload = [self envelopeStringWithType:@"setNativeUserId" data:@"should-not-set"];
+    NSString *userAttrsPayload = [self dispatchEventEnvelopeWithEventDict:@{
+        @"eventType": @"LOGIN_USER_ATTRIBUTES",
+        @"timestamp": @1700000007001LL,
+        @"attributes": @{@"vip": @"gold"},
+    }];
+    NSString *setUidPayload = [self envelopeStringWithType:@"setNativeUserId" data:@"user-while-disabled"];
+    NSString *setUidKeyPayload =
+        [self envelopeStringWithType:@"setNativeUserIdAndUserKey"
+                                data:[@{@"userId": @"user-while-disabled-2", @"userKey": @"phone"} growingHelper_jsonString]];
+    NSString *clearUidPayload = [self envelopeStringWithType:@"clearNativeUserId" data:@""];
 
-    // dataCollectionEnabled == NO
+    // dataCollectionEnabled == NO：拦截 dispatchEvent，但不拦截身份变更操作
     GrowingConfigurationManager.sharedInstance.trackConfiguration.dataCollectionEnabled = NO;
     XCTAssertNoThrow([[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId
                                                                   event:kTestBridgeEvent
                                                                    data:pagePayload]);
     XCTAssertNoThrow([[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId
                                                                   event:kTestBridgeEvent
-                                                                   data:uidPayload]);
+                                                                   data:userAttrsPayload]);
+    XCTAssertNoThrow([[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId
+                                                                  event:kTestBridgeEvent
+                                                                   data:setUidPayload]);
     [self drainGrowingThread];
 
     XCTAssertEqual([MockEventQueue.sharedQueue eventCountFor:GrowingEventTypePage], 0);
-    XCTAssertNil([GrowingSession currentSession].loginUserId);
+    XCTAssertEqual([MockEventQueue.sharedQueue eventCountFor:GrowingEventTypeLoginUserAttributes], 0);
+    XCTAssertEqualObjects([GrowingSession currentSession].loginUserId, @"user-while-disabled");
 
-    // 模拟 SDK 未初始化（trackConfiguration == nil）
+    XCTAssertNoThrow([[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId
+                                                                  event:kTestBridgeEvent
+                                                                   data:setUidKeyPayload]);
+    [self drainGrowingThread];
+    XCTAssertEqualObjects([GrowingSession currentSession].loginUserId, @"user-while-disabled-2");
+    XCTAssertEqualObjects([GrowingSession currentSession].loginUserKey, @"phone");
+
+    XCTAssertNoThrow([[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId
+                                                                  event:kTestBridgeEvent
+                                                                   data:clearUidPayload]);
+    [self drainGrowingThread];
+    XCTAssertNil([GrowingSession currentSession].loginUserId);
+    XCTAssertNil([GrowingSession currentSession].loginUserKey);
+
+    // 模拟 SDK 未初始化（trackConfiguration == nil）：事件与身份操作均静默丢弃
     GrowingConfigurationManager.sharedInstance.trackConfiguration = nil;
     XCTAssertNoThrow([[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId
                                                                   event:kTestBridgeEvent
                                                                    data:pagePayload]);
     XCTAssertNoThrow([[GrowingUniAppPlugin sharedInstance] onUniMPEvent:kTestAppId
                                                                   event:kTestBridgeEvent
-                                                                   data:uidPayload]);
+                                                                   data:setUidPayload]);
     [self drainGrowingThread];
 
     XCTAssertEqual([MockEventQueue.sharedQueue eventCountFor:GrowingEventTypePage], 0);
@@ -649,6 +679,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
             @"timestamp": @1700000010002LL,
             @"eventName": @"pb_custom",
             @"path": @"/pages/pb/index",
+            @"referralPage": @"/pages/prev/index",
             @"query": @"k=1",
             @"attributes": @{@"env": @"test"},
         },
@@ -694,11 +725,14 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
 
     NSMutableArray<GrowingEventJSONPersistence *> *jsonPersistences = [NSMutableArray array];
     NSMutableArray<GrowingEventProtobufPersistence *> *pbPersistences = [NSMutableArray array];
+    NSString *hostBundleID = [GrowingDeviceInfo currentDeviceInfo].bundleID;
 
     for (GrowingBaseEvent *event in captured) {
         XCTAssertNotNil(event);
         XCTAssertEqual(event.scene, GrowingEventSceneUniApp);
-        XCTAssertEqualObjects(event.domain, kTestAppId);
+        NSString *expectedDomain =
+            [event.eventType isEqualToString:GrowingEventTypeLoginUserAttributes] ? hostBundleID : kTestAppId;
+        XCTAssertEqualObjects(event.domain, expectedDomain);
 
         // JSON 持久化与反序列化
         GrowingEventJSONPersistence *jsonPersistence =
@@ -706,7 +740,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
         XCTAssertNotNil(jsonPersistence.data);
         NSDictionary *jsonObject = jsonPersistence.toJSONObject;
         XCTAssertTrue([jsonObject isKindOfClass:[NSDictionary class]]);
-        XCTAssertEqualObjects(jsonObject[@"domain"], kTestAppId);
+        XCTAssertEqualObjects(jsonObject[@"domain"], expectedDomain);
         XCTAssertEqualObjects(jsonObject[@"eventType"], event.eventType);
         XCTAssertNil(jsonObject[@"pageShowTimestamp"]);
         [jsonPersistences addObject:jsonPersistence];
@@ -719,7 +753,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
         GrowingPBEventV3Dto *dto = [GrowingPBEventV3Dto parseFromData:pbPersistence.data error:&pbError];
         XCTAssertNil(pbError);
         XCTAssertNotNil(dto);
-        XCTAssertEqualObjects(dto.domain, kTestAppId);
+        XCTAssertEqualObjects(dto.domain, expectedDomain);
         XCTAssertEqual(dto.timestamp, event.timestamp);
         [pbPersistences addObject:pbPersistence];
     }
@@ -737,6 +771,7 @@ static NSString *const kTestOtherAppId = @"__UNI__OTHER01";
     XCTAssertEqual(customDto.eventType, GrowingPBEventType_Custom);
     XCTAssertEqualObjects(customDto.eventName, @"pb_custom");
     XCTAssertEqualObjects(customDto.path, @"/pages/pb/index");
+    XCTAssertEqualObjects(customDto.referralPage, @"/pages/prev/index");
     XCTAssertEqualObjects(customDto.query, @"k=1");
     XCTAssertEqualObjects(customDto.attributes[@"env"], @"test");
 

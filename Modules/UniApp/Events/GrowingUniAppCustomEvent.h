@@ -37,6 +37,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (GrowingUniAppCustomBuilder * (^)(NSString *_Nullable value))setQuery;
 
 - (GrowingUniAppCustomBuilder * (^)(NSString *_Nullable value))setPath;
+- (GrowingUniAppCustomBuilder * (^)(NSString *_Nullable value))setReferralPage;
 - (GrowingUniAppCustomBuilder * (^)(NSString *value))setEventName;
 - (GrowingUniAppCustomBuilder * (^)(NSDictionary<NSString *, NSObject *> *_Nullable value))setAttributes;
 - (GrowingUniAppCustomBuilder * (^)(long long value))setTimestamp;
