@@ -296,7 +296,7 @@ static CGFloat const kGrowingGetDomTreeDefaultTimeOut = 10.0f;
 
 - (NSString *)getDomain:(NSDictionary *)dict {
     NSString *domain = [dict objectForKey:@KEY_DOMAIN];
-    if (!domain) {
+    if (![domain isKindOfClass:[NSString class]] || domain.length == 0) {
         domain = [GrowingDeviceInfo currentDeviceInfo].bundleID;
     }
     return domain;
@@ -371,7 +371,8 @@ static CGFloat const kGrowingGetDomTreeDefaultTimeOut = 10.0f;
                 ((GrowingHybridCustomBuilder *)builder).setReferralPage(referralPage);
             }
         } else if ([type isEqualToString:GrowingEventTypeLoginUserAttributes]) {
-            builder = GrowingLoginUserAttributesEvent.builder.setAttributes([self safeAttributesFromDict:dict]);
+            builder = GrowingLoginUserAttributesEvent.builder.setAttributes([self safeAttributesFromDict:dict])
+                          .setDomain([self getDomain:dict]);
         }
         if (builder) {
             builder = builder.setScene(GrowingEventSceneHybrid);

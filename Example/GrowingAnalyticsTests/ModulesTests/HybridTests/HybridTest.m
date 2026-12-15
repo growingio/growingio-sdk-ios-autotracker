@@ -23,6 +23,8 @@
 #import "GrowingEventDatabaseService.h"
 #import "GrowingServiceManager.h"
 #import "GrowingTrackerCore/Event/GrowingEventGenerator.h"
+#import "GrowingTrackerCore/Event/GrowingLoginUserAttributesEvent.h"
+#import "GrowingTrackerCore/Event/GrowingTrackEventType.h"
 #import "GrowingTrackerCore/Event/Tools/GrowingPersistenceDataProvider.h"
 #import "GrowingTrackerCore/GrowingRealTracker.h"
 #import "GrowingTrackerCore/Helpers/GrowingHelpers.h"
@@ -185,6 +187,46 @@
     XCTAssertEqualObjects(event.path, @"/current");
     XCTAssertNil(event.referralPage);
     XCTAssertNil(event.toDictionary[@"referralPage"]);
+}
+
+- (void)testParseHybridLoginUserAttributesEventWithDomain {
+    [MockEventQueue.sharedQueue cleanQueue];
+    NSDictionary *eventData = @{
+        @"eventType": GrowingEventTypeLoginUserAttributes,
+        @"domain": @"example.com",
+        @"attributes": @{@"key1": @"value1", @"key2": @2}
+    };
+
+    [self.provider parseEventJsonString:[eventData growingHelper_jsonString]];
+
+    GrowingLoginUserAttributesEvent *event = (GrowingLoginUserAttributesEvent *)[MockEventQueue.sharedQueue
+        lastEventFor:GrowingEventTypeLoginUserAttributes];
+    XCTAssertNotNil(event);
+    XCTAssertEqual(event.scene, GrowingEventSceneHybrid);
+    XCTAssertEqualObjects(event.domain, @"example.com");
+    XCTAssertEqualObjects(event.toDictionary[@"domain"], @"example.com");
+    XCTAssertEqualObjects(event.attributes[@"key1"], @"value1");
+    XCTAssertEqualObjects(event.attributes[@"key2"], @"2");
+}
+
+- (void)testParseHybridLoginUserAttributesEventDomainFallback {
+    NSString *bundleID = [GrowingDeviceInfo currentDeviceInfo].bundleID;
+    NSArray<NSDictionary *> *cases = @[
+        @{@"eventType": GrowingEventTypeLoginUserAttributes, @"attributes": @{@"k": @"v"}},
+        @{@"eventType": GrowingEventTypeLoginUserAttributes, @"domain": @"", @"attributes": @{@"k": @"v"}},
+        @{@"eventType": GrowingEventTypeLoginUserAttributes, @"domain": [NSNull null], @"attributes": @{@"k": @"v"}}
+    ];
+
+    for (NSDictionary *eventData in cases) {
+        [MockEventQueue.sharedQueue cleanQueue];
+        [self.provider parseEventJsonString:[eventData growingHelper_jsonString]];
+
+        GrowingLoginUserAttributesEvent *event = (GrowingLoginUserAttributesEvent *)[MockEventQueue.sharedQueue
+            lastEventFor:GrowingEventTypeLoginUserAttributes];
+        XCTAssertNotNil(event);
+        XCTAssertEqualObjects(event.domain, bundleID);
+        XCTAssertEqualObjects(event.toDictionary[@"domain"], bundleID);
+    }
 }
 
 - (void)testGetDomTreeTimeout {
