@@ -36,6 +36,8 @@
 
 - (void)setEvent:(id<GrowingEventPersistenceProtocol>)event forKey:(NSString *)key;
 
+- (void)removeEvents:(NSArray<NSString *> *)keys;
+
 - (NSArray<id<GrowingEventPersistenceProtocol>> *)getEventsByCount:(NSUInteger)count
                                                          limitSize:(NSUInteger)limitSize
                                                             policy:(NSUInteger)mask;
