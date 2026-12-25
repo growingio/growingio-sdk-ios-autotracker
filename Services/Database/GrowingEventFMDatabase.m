@@ -517,18 +517,21 @@ static BOOL isExecuteVacuum(NSString *name) {
         return;
     }
     NSFileManager *fileManager = [NSFileManager defaultManager];
-    if (![fileManager fileExistsAtPath:dirPath isDirectory:NULL]) {
+    BOOL isDir = NO;
+    BOOL exists = [fileManager fileExistsAtPath:dirPath isDirectory:&isDir];
+    if (!exists) {
         NSDictionary *attributes = nil;
 #if !Growing_OS_OSX && !Growing_OS_MACCATALYST
         attributes = @{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication};
 #endif
-        if ([fileManager createDirectoryAtPath:dirPath
-                   withIntermediateDirectories:YES
-                                    attributes:attributes
-                                         error:nil]) {
-            NSURL *dirURL = [NSURL fileURLWithPath:dirPath];
-            [dirURL setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
-        }
+        isDir = [fileManager createDirectoryAtPath:dirPath
+                       withIntermediateDirectories:YES
+                                        attributes:attributes
+                                             error:nil];
+    }
+    if (isDir) {
+        NSURL *dirURL = [NSURL fileURLWithPath:dirPath];
+        [dirURL setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
     }
 }
 

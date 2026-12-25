@@ -155,6 +155,38 @@
     }
 }
 
+- (void)testExistingDirectoryUpdatesBackupExclusionAttribute {
+    NSString *baseDir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSString *nestedDir = [baseDir stringByAppendingPathComponent:@"com.growingio.event"];
+    NSString *dbPath = [nestedDir stringByAppendingPathComponent:@"realtime.sqlite"];
+    GrowingEventJSONDatabase *database = nil;
+    @try {
+        BOOL created = [[NSFileManager defaultManager] createDirectoryAtPath:nestedDir
+                                                 withIntermediateDirectories:YES
+                                                                  attributes:nil
+                                                                       error:nil];
+        XCTAssertTrue(created);
+
+        NSURL *dirURL = [NSURL fileURLWithPath:nestedDir];
+        BOOL setInitial = [dirURL setResourceValue:@NO forKey:NSURLIsExcludedFromBackupKey error:nil];
+        XCTAssertTrue(setInitial);
+
+        NSError *error = nil;
+        database = [GrowingEventJSONDatabase databaseWithPath:dbPath error:&error];
+        XCTAssertNil(error);
+        XCTAssertNotNil(database.db);
+
+        NSURL *verifyURL = [NSURL fileURLWithPath:nestedDir];
+        NSNumber *excluded = nil;
+        BOOL gotResource = [verifyURL getResourceValue:&excluded forKey:NSURLIsExcludedFromBackupKey error:nil];
+        XCTAssertTrue(gotResource);
+        XCTAssertEqualObjects(excluded, @YES);
+    } @finally {
+        [database.db close];
+        [[NSFileManager defaultManager] removeItemAtPath:baseDir error:nil];
+    }
+}
+
 - (void)testTransactionShortCircuitsWhenBeginTransactionFails {
     NSString *dbPath = [NSTemporaryDirectory()
         stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.sqlite", NSUUID.UUID.UUIDString]];
