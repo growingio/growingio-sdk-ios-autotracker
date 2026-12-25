@@ -18,6 +18,7 @@
 //  limitations under the License.
 
 #import "Services/Database/GrowingEventFMDatabase.h"
+#import "GrowingTargetConditionals.h"
 #import "GrowingTrackerCore/FileStorage/GrowingFileStorage.h"
 #import "GrowingTrackerCore/Public/GrowingEventPersistenceProtocol.h"
 #import "GrowingULTimeUtil.h"
@@ -43,13 +44,15 @@ static const NSUInteger kPendingEventUpdateBatchSize = 100;
 
 - (instancetype)initWithFilePath:(NSString *)filePath error:(NSError **)error {
     if (self = [super init]) {
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^{
-            [self makeDirByFileName:filePath];
-        });
+        [self makeDirByFileName:filePath];
+        [self configureFileProtectionAtPath:filePath];
 
         _lastPathComponent = [NSURL fileURLWithPath:filePath].lastPathComponent;
-        _db = [GrowingFMDatabaseQueue databaseQueueWithPath:filePath];
+        int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX;
+#ifdef SQLITE_OPEN_FILEPROTECTION_COMPLETEUNTILFIRSTUSERAUTHENTICATION
+        flags |= SQLITE_OPEN_FILEPROTECTION_COMPLETEUNTILFIRSTUSERAUTHENTICATION;
+#endif
+        _db = [GrowingFMDatabaseQueue databaseQueueWithPath:filePath flags:flags];
         if (!_db) {
             _databaseError = [self createDBErrorInDatabase:nil];
         } else {
@@ -506,10 +509,47 @@ static BOOL isExecuteVacuum(NSString *name) {
 }
 
 - (void)makeDirByFileName:(NSString *)filePath {
-    [[NSFileManager defaultManager] createDirectoryAtPath:[filePath stringByDeletingLastPathComponent]
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
+    if (filePath.length == 0) {
+        return;
+    }
+    NSString *dirPath = [filePath stringByDeletingLastPathComponent];
+    if (dirPath.length == 0) {
+        return;
+    }
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    BOOL isDir = NO;
+    BOOL exists = [fileManager fileExistsAtPath:dirPath isDirectory:&isDir];
+    if (!exists) {
+        NSDictionary *attributes = nil;
+#if !Growing_OS_OSX && !Growing_OS_MACCATALYST
+        attributes = @{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication};
+#endif
+        isDir = [fileManager createDirectoryAtPath:dirPath
+                       withIntermediateDirectories:YES
+                                        attributes:attributes
+                                             error:nil];
+    }
+    if (isDir) {
+        NSURL *dirURL = [NSURL fileURLWithPath:dirPath];
+        [dirURL setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+    }
+}
+
+- (void)configureFileProtectionAtPath:(NSString *)filePath {
+#if !Growing_OS_OSX && !Growing_OS_MACCATALYST
+    if (filePath.length == 0) {
+        return;
+    }
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    NSDictionary *attributes = @{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication};
+    NSString *dirPath = [filePath stringByDeletingLastPathComponent];
+    if (dirPath.length > 0 && [fileManager fileExistsAtPath:dirPath]) {
+        [fileManager setAttributes:attributes ofItemAtPath:dirPath error:nil];
+    }
+    if ([fileManager fileExistsAtPath:filePath]) {
+        [fileManager setAttributes:attributes ofItemAtPath:filePath error:nil];
+    }
+#endif
 }
 
 - (id)eventDataFromResultSet:(GrowingFMResultSet *)set {
@@ -565,13 +605,22 @@ static BOOL isExecuteVacuum(NSString *name) {
 }
 
 - (void)performTransactionBlock:(void (^)(GrowingFMDatabase *db, BOOL *rollback, NSError *error))block {
+    __block BOOL executed = NO;
     [self.db inTransaction:^(GrowingFMDatabase *db, BOOL *rollback) {
+        executed = YES;
         if (!db) {
             block(db, rollback, [self openErrorInDatabase:db]);
         } else {
             block(db, rollback, nil);
         }
     }];
+    if (self.db && !executed) {
+        [self.db inDatabase:^(GrowingFMDatabase *db) {
+            NSError *error = db ? [self writeErrorInDatabase:db] : [self openErrorInDatabase:db];
+            BOOL rollback = YES;
+            block(db, &rollback, error);
+        }];
+    }
 }
 
 #pragma mark - Error

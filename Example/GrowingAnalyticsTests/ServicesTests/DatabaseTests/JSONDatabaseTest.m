@@ -122,6 +122,107 @@
     XCTAssertEqual(database.countOfEvents, 1);
 }
 
+- (void)testDatabaseOpenFlagsAndDirectoryCreation {
+    NSString *baseDir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSString *nestedDir = [baseDir stringByAppendingPathComponent:@"com.growingio.event"];
+    NSString *dbPath = [nestedDir stringByAppendingPathComponent:@"realtime.sqlite"];
+    GrowingEventJSONDatabase *database = nil;
+    @try {
+        NSError *error = nil;
+        database = [GrowingEventJSONDatabase databaseWithPath:dbPath error:&error];
+        XCTAssertNil(error);
+        XCTAssertNotNil(database.db);
+
+        BOOL isDir = NO;
+        BOOL exists = [[NSFileManager defaultManager] fileExistsAtPath:nestedDir isDirectory:&isDir];
+        XCTAssertTrue(exists);
+        XCTAssertTrue(isDir);
+
+        int expectedFlags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX;
+#ifdef SQLITE_OPEN_FILEPROTECTION_COMPLETEUNTILFIRSTUSERAUTHENTICATION
+        expectedFlags |= SQLITE_OPEN_FILEPROTECTION_COMPLETEUNTILFIRSTUSERAUTHENTICATION;
+#endif
+        XCTAssertEqual(database.db.openFlags & expectedFlags, expectedFlags);
+
+        NSNumber *excluded = nil;
+        NSURL *dirURL = [NSURL fileURLWithPath:nestedDir];
+        BOOL gotResource = [dirURL getResourceValue:&excluded forKey:NSURLIsExcludedFromBackupKey error:nil];
+        XCTAssertTrue(gotResource);
+        XCTAssertEqualObjects(excluded, @YES);
+    } @finally {
+        [database.db close];
+        [[NSFileManager defaultManager] removeItemAtPath:baseDir error:nil];
+    }
+}
+
+- (void)testExistingDirectoryUpdatesBackupExclusionAttribute {
+    NSString *baseDir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSString *nestedDir = [baseDir stringByAppendingPathComponent:@"com.growingio.event"];
+    NSString *dbPath = [nestedDir stringByAppendingPathComponent:@"realtime.sqlite"];
+    GrowingEventJSONDatabase *database = nil;
+    @try {
+        BOOL created = [[NSFileManager defaultManager] createDirectoryAtPath:nestedDir
+                                                 withIntermediateDirectories:YES
+                                                                  attributes:nil
+                                                                       error:nil];
+        XCTAssertTrue(created);
+
+        NSURL *dirURL = [NSURL fileURLWithPath:nestedDir];
+        BOOL setInitial = [dirURL setResourceValue:@NO forKey:NSURLIsExcludedFromBackupKey error:nil];
+        XCTAssertTrue(setInitial);
+
+        NSError *error = nil;
+        database = [GrowingEventJSONDatabase databaseWithPath:dbPath error:&error];
+        XCTAssertNil(error);
+        XCTAssertNotNil(database.db);
+
+        NSURL *verifyURL = [NSURL fileURLWithPath:nestedDir];
+        NSNumber *excluded = nil;
+        BOOL gotResource = [verifyURL getResourceValue:&excluded forKey:NSURLIsExcludedFromBackupKey error:nil];
+        XCTAssertTrue(gotResource);
+        XCTAssertEqualObjects(excluded, @YES);
+    } @finally {
+        [database.db close];
+        [[NSFileManager defaultManager] removeItemAtPath:baseDir error:nil];
+    }
+}
+
+- (void)testTransactionShortCircuitsWhenBeginTransactionFails {
+    NSString *dbPath = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.sqlite", NSUUID.UUID.UUIDString]];
+    GrowingEventJSONDatabase *database = nil;
+    sqlite3 *lockerDB = NULL;
+    @try {
+        database = [GrowingEventJSONDatabase databaseWithPath:dbPath error:nil];
+        XCTAssertNotNil(database.db);
+        [database.db inDatabase:^(GrowingFMDatabase *db) {
+            db.maxBusyRetryTimeInterval = 0;
+        }];
+
+        int rc = sqlite3_open_v2(dbPath.UTF8String, &lockerDB, SQLITE_OPEN_READWRITE, NULL);
+        XCTAssertEqual(rc, SQLITE_OK);
+        rc = sqlite3_exec(lockerDB, "BEGIN EXCLUSIVE TRANSACTION;", NULL, NULL, NULL);
+        XCTAssertEqual(rc, SQLITE_OK);
+
+        __block BOOL transactionBlockExecuted = NO;
+        [database.db inTransaction:^(GrowingFMDatabase *db, BOOL *rollback) {
+            transactionBlockExecuted = YES;
+        }];
+        XCTAssertFalse(transactionBlockExecuted);
+
+        BOOL inserted = [database insertEvents:@[self.customEventPersistence]];
+        XCTAssertFalse(inserted);
+        XCTAssertNotNil(database.lastError);
+    } @finally {
+        if (lockerDB) {
+            sqlite3_exec(lockerDB, "ROLLBACK;", NULL, NULL, NULL);
+            sqlite3_close(lockerDB);
+        }
+        [database.db close];
+        [[NSFileManager defaultManager] removeItemAtPath:dbPath error:nil];
+    }
+}
+
 - (void)testDatabaseEventIO {
     GrowingEventJSONDatabase *database = [GrowingEventJSONDatabase databaseWithPath:self.path error:nil];
     XCTAssertNotNil(database.db);
@@ -166,7 +267,7 @@
     NSInteger insertCount = 1;
     NSArray *array = [database
         getEventsByCount:5
-                      limitSize:1000000
+               limitSize:1000000
                   policy:GrowingEventSendPolicyInstant | GrowingEventSendPolicyMobileData |
                          GrowingEventSendPolicyWiFi];  // 避免多线程情况下，刚好还有其他事件产生入库，这里数值设定大一点
     XCTAssertGreaterThanOrEqual(array.count, insertCount);
