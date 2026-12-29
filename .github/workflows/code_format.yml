@@ -18,7 +18,7 @@ concurrency:
 jobs:
   code-format:
     name: Code Format
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     if: ${{ github.actor != 'GIOSDK' }} # 禁止套娃
     steps:
       - name: Checkout
@@ -27,10 +27,17 @@ jobs:
           token: ${{ secrets.GIOSDK_PAT }}
 
       - name: Install clang-format
-        run: brew install clang-format
+        run: |
+          pipx install clang-format
+          sudo ln -sf "$HOME/.local/bin/clang-format" /usr/local/bin/clang-format
+          clang-format --version
 
       - name: Install swiftformat
-        run: swiftformat --version
+        run: |
+          curl -fsSL https://github.com/nicklockwood/SwiftFormat/releases/latest/download/swiftformat_linux.zip -o /tmp/swiftformat.zip
+          unzip -q /tmp/swiftformat.zip -d /tmp
+          sudo install -m 755 /tmp/swiftformat_linux /usr/local/bin/swiftformat
+          swiftformat --version
 
       - name: Code Format
         run: |
@@ -46,7 +53,7 @@ jobs:
           \%^Modules/Hybrid/GrowingWKWebViewJavascriptBridge_JS\.m% d
           \%^(Growing|Modules/|Services/).*\.(h|hpp|c|cpp|m|mm)$% p
           ' \
-          | xargs clang-format -i -style=file
+          | xargs -r clang-format -i -style=file
 
           git diff --name-only --relative --diff-filter=ACMR origin/master HEAD \
           | sed -E -n '
@@ -54,7 +61,7 @@ jobs:
           \%^(Growing|Modules/|Services/).*\.swift$% p
           \%^Package\.swift$% p
           ' \
-          | xargs swiftformat
+          | xargs -r swiftformat
 
       - name: Commit
         run: |
