@@ -22,13 +22,50 @@
 #import "GrowingEventDatabaseService.h"
 #import "GrowingServiceManager.h"
 #import "GrowingTrackerCore/Database/GrowingEventDatabase.h"
+#import "GrowingTrackerCore/Event/GrowingEventChannel.h"
+#import "GrowingTrackerCore/Event/GrowingEventManager.h"
 #import "GrowingTrackerCore/Event/GrowingTrackEventType.h"
 #import "GrowingTrackerCore/Event/GrowingVisitEvent.h"
 #import "GrowingTrackerCore/FileStorage/GrowingFileStorage.h"
 #import "GrowingTrackerCore/Helpers/GrowingHelpers.h"
 #import "InvocationHelper.h"
+#import "Services/Database/FMDB/GrowingFMDB.h"
 #import "Services/JSON/GrowingEventJSONDatabase.h"
 #import "Services/JSON/GrowingEventJSONPersistence.h"
+
+@interface CountingJSONDatabase : GrowingEventJSONDatabase
+
+@property (nonatomic, assign) NSUInteger deleteEventsCallCount;
+@property (nonatomic, assign) NSUInteger lastDeletedBatchCount;
+
+@end
+
+@implementation CountingJSONDatabase
+
+static CountingJSONDatabase *sLastCountingDatabase = nil;
+
++ (instancetype)databaseWithPath:(NSString *)path error:(NSError **)error {
+    CountingJSONDatabase *db = [super databaseWithPath:path error:error];
+    sLastCountingDatabase = db;
+    return db;
+}
+
+- (BOOL)deleteEvents:(NSArray<NSString *> *)keys {
+    if (keys.count > 0) {
+        self.deleteEventsCallCount++;
+        self.lastDeletedBatchCount = keys.count;
+    }
+    return [super deleteEvents:keys];
+}
+
+@end
+
+@interface GrowingEventManager (DatabaseTest)
+
+- (void)removeEvents_unsafe:(NSArray<__kindof id<GrowingEventPersistenceProtocol>> *)events
+                 forChannel:(GrowingEventChannel *)channel;
+
+@end
 
 @interface DatabaseTest : XCTestCase
 
@@ -120,6 +157,47 @@
     NSError *error = [NSError errorWithDomain:@"com.growingio.xctest" code:500 userInfo:@{@"key": @"value"}];
     [self.database safePerformSelector:@selector(handleDatabaseError:) arguments:error, nil];
 #pragma clang diagnostic pop
+}
+
+- (void)testBatchRemoveEventsFlushesSingleTransaction {
+    NSString *dbPath = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.sqlite", NSUUID.UUID.UUIDString]];
+    [GrowingServiceManager.sharedInstance registerService:@protocol(GrowingEventDatabaseService)
+                                                implClass:CountingJSONDatabase.class];
+    @try {
+        sLastCountingDatabase = nil;
+        GrowingEventDatabase *realtimeDB = [GrowingEventDatabase databaseWithPath:dbPath isProtobuf:NO];
+        XCTAssertNotNil(realtimeDB);
+        XCTAssertEqual(realtimeDB.autoFlushCount, 0);
+        CountingJSONDatabase *countingDB = sLastCountingDatabase;
+        XCTAssertNotNil(countingDB);
+
+        NSMutableArray<id<GrowingEventPersistenceProtocol>> *persistedEvents = [NSMutableArray array];
+        for (NSInteger i = 0; i < 5; i++) {
+            NSString *uuid = NSUUID.UUID.UUIDString;
+            id<GrowingEventPersistenceProtocol> event = [realtimeDB persistenceEventWithEvent:self.event uuid:uuid];
+            [realtimeDB setEvent:event forKey:uuid];
+            [persistedEvents addObject:event];
+        }
+        XCTAssertEqual(realtimeDB.countOfEvents, 5);
+
+        countingDB.deleteEventsCallCount = 0;
+        countingDB.lastDeletedBatchCount = 0;
+
+        GrowingEventChannel *channel = [[GrowingEventChannel alloc] init];
+        channel.db = realtimeDB;
+        [GrowingEventManager.sharedInstance removeEvents_unsafe:persistedEvents forChannel:channel];
+
+        XCTAssertEqual(countingDB.deleteEventsCallCount, 1);
+        XCTAssertEqual(countingDB.lastDeletedBatchCount, 5);
+        XCTAssertEqual(realtimeDB.countOfEvents, 0);
+    } @finally {
+        [sLastCountingDatabase.db close];
+        sLastCountingDatabase = nil;
+        [GrowingServiceManager.sharedInstance registerService:@protocol(GrowingEventDatabaseService)
+                                                    implClass:GrowingEventJSONDatabase.class];
+        [[NSFileManager defaultManager] removeItemAtPath:dbPath error:nil];
+    }
 }
 
 @end

@@ -195,6 +195,30 @@ NSString *const GrowingEventDatabaseErrorDomain = @"com.growing.event.database.e
     }
 }
 
+- (void)removeEvents:(NSArray<NSString *> *)keys {
+    if (keys.count == 0) {
+        return;
+    }
+
+    __block NSUInteger count = 0;
+    __block BOOL didModify = NO;
+    [self performModifyArrayBlock:^{
+        for (NSString *key in keys) {
+            if (!key.length) {
+                continue;
+            }
+            [self.updateKeys addObject:key];
+            [self.updateValues addObject:[NSNull null]];
+            didModify = YES;
+        }
+        count = self.updateValues.count;
+    }];
+
+    if (didModify && count >= self.autoFlushCount) {
+        [self flush];
+    }
+}
+
 - (NSArray<id<GrowingEventPersistenceProtocol>> *)getEventsByCount:(NSUInteger)count
                                                          limitSize:(NSUInteger)limitSize
                                                             policy:(NSUInteger)mask {

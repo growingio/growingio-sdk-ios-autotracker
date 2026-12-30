@@ -13,41 +13,15 @@ concurrency:
 jobs:
   spm-build:
     strategy:
-      # 一个平台失败时不连带取消其余平台，否则看不到它们的真实状态
+      # 一条工具链失败时不连带取消另一条腿；单条腿内顺序编译全部 6 个平台并汇总结果，
+      # 既保留全平台状态可见性，又把每次申请的 macOS runner 从 12 台降到 2 台
       fail-fast: false
       matrix:
-        target: [
-          iOS,
-          macOS,
-          macCatalyst,
-          tvOS,
-          watchOS,
-          visionOS,
-        ]
         # 支持下限与当前版本各验一遍。macOS 26 镜像上没有任何 Xcode 16.x，
         # 因此两条腿必须配两个镜像；待 macos-15 弃用时需同步抬高下限
         toolchain:
           - { os: macos-15, xcode: Xcode_16.4 }
           - { os: macos-26, xcode: Xcode_26.6 }
-        include:
-          - target: iOS
-            destination: generic/platform=iOS Simulator
-            scheme: GrowingAnalytics-Package
-          - target: macOS
-            destination: platform=macOS
-            scheme: GrowingTracker
-          - target: macCatalyst
-            destination: platform=macOS,variant=Mac Catalyst
-            scheme: GrowingAutotracker
-          - target: tvOS
-            destination: generic/platform=tvOS Simulator
-            scheme: GrowingAutotracker
-          - target: watchOS
-            destination: generic/platform=watchOS Simulator
-            scheme: GrowingTracker
-          - target: visionOS
-            destination: generic/platform=visionOS Simulator
-            scheme: GrowingTracker
     runs-on: ${{ matrix.toolchain.os }}
     steps:
       - name: Checkout Repo
@@ -56,6 +30,38 @@ jobs:
         run: sudo xcode-select -switch /Applications/${{ matrix.toolchain.xcode }}.app
       - name: Build
         run: |
-          set -euo pipefail
-          xcodebuild build -scheme ${{ matrix.scheme }} -destination '${{ matrix.destination }}' \
-          | xcbeautify --renderer github-actions
+          set -uo pipefail
+          TARGETS=(
+            "iOS|GrowingAnalytics-Package|generic/platform=iOS Simulator"
+            "macOS|GrowingTracker|platform=macOS"
+            "macCatalyst|GrowingAutotracker|platform=macOS,variant=Mac Catalyst"
+            "tvOS|GrowingAutotracker|generic/platform=tvOS Simulator"
+            "watchOS|GrowingTracker|generic/platform=watchOS Simulator"
+            "visionOS|GrowingTracker|generic/platform=visionOS Simulator"
+          )
+
+          {
+            echo "### SPM Build (${{ matrix.toolchain.os }} / ${{ matrix.toolchain.xcode }})"
+            echo ""
+            echo "| Target | Scheme | Destination | Status |"
+            echo "| --- | --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          FAILED=0
+          for entry in "${TARGETS[@]}"; do
+            IFS='|' read -r target scheme destination <<< "$entry"
+            echo "::group::Build $target ($scheme)"
+            if xcodebuild build -scheme "$scheme" -destination "$destination" \
+              | xcbeautify --renderer github-actions; then
+              echo "::endgroup::"
+              echo "| $target | \`$scheme\` | \`$destination\` | ✅ Pass |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              status=$?
+              echo "::endgroup::"
+              echo "::error::SPM build failed for $target ($scheme) with exit code $status"
+              echo "| $target | \`$scheme\` | \`$destination\` | ❌ Fail ($status) |" >> "$GITHUB_STEP_SUMMARY"
+              FAILED=1
+            fi
+          done
+
+          exit "$FAILED"

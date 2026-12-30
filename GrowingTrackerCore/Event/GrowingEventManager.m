@@ -433,9 +433,13 @@ static GrowingEventManager *sharedInstance = nil;
 
 - (void)removeEvents_unsafe:(NSArray<__kindof id<GrowingEventPersistenceProtocol>> *)events
                  forChannel:(GrowingEventChannel *)channel {
-    for (NSInteger i = 0; i < events.count; i++) {
-        [channel.db setEvent:nil forKey:events[i].eventUUID];
+    NSMutableArray<NSString *> *keys = [NSMutableArray arrayWithCapacity:events.count];
+    for (id<GrowingEventPersistenceProtocol> event in events) {
+        if (event.eventUUID.length > 0) {
+            [keys addObject:event.eventUUID];
+        }
     }
+    [channel.db removeEvents:keys];
 }
 
 - (NSArray<id<GrowingEventPersistenceProtocol>> *)getEventsToBeUploadUnsafe:(GrowingEventChannel *)channel

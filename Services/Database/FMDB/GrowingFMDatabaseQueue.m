@@ -205,12 +205,17 @@ static const void * const kDispatchQueueSpecificKey = &kDispatchQueueSpecificKey
     dispatch_sync(_queue, ^() { 
         
         BOOL shouldRollback = NO;
+        BOOL inTransaction = NO;
         
         if (useDeferred) {
-            [[self database] beginDeferredTransaction];
+            inTransaction = [[self database] beginDeferredTransaction];
         }
         else {
-            [[self database] beginTransaction];
+            inTransaction = [[self database] beginTransaction];
+        }
+        
+        if (!inTransaction) {
+            return;
         }
         
         block([self database], &shouldRollback);
